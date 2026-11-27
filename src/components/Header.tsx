@@ -1,0 +1,64 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+
+export default function Header() {
+  const [shop, setShop] = useState<any>(null);
+
+  useEffect(() => {
+    fetch('/api/shop')
+      .then((res) => res.json())
+      .then((data) => setShop(data))
+      .catch((err) => console.error('Failed to load shop:', err));
+  }, []);
+
+  return (
+    <header className="fixed top-0 w-full z-50 pt-safe bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container-low no-print">
+      <div className="h-16 px-space-md flex items-center justify-between gap-space-sm max-w-5xl mx-auto">
+        <Link href="/" className="flex items-center gap-space-sm min-w-0">
+          <div className="w-8 h-8 rounded-full bg-secondary-container/50 flex items-center justify-center text-secondary font-bold text-sm ring-1 ring-secondary/30">
+            AJ
+          </div>
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-space-xs">
+              <span className="font-headline-md text-headline-md tracking-tight text-on-surface truncate">
+                {shop?.name || 'Ananya Jewellers'}
+              </span>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-secondary-container/40 text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">
+                CASH MEMO
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-on-surface-variant font-label-sm text-label-sm truncate">
+              <span className="text-secondary font-medium">{shop?.hindi_name || 'अनन्या ज्वेलर्स'}</span>
+              <span className="text-outline-variant">•</span>
+              <span className="truncate">{shop?.branch || 'नौबतपुर'}</span>
+              <span className="text-outline-variant">•</span>
+              <span className="font-mono text-[11px]">{shop?.pos_id || '08-PAT'}</span>
+            </div>
+          </div>
+        </Link>
+
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <Link
+            href="/receipts"
+            className="px-2.5 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm font-medium hover:bg-surface-container transition-all flex items-center gap-1"
+            title="Saved Bills"
+          >
+            <span className="material-symbols-outlined text-[16px] text-secondary">history</span>
+            <span className="hidden sm:inline">पिछली रसीदें</span>
+          </Link>
+
+          <Link
+            href="/settings"
+            aria-label="Rates & Settings"
+            className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-all"
+            title="दुकान व दरें"
+          >
+            <span className="material-symbols-outlined text-[22px]">settings</span>
+          </Link>
+        </div>
+      </div>
+    </header>
+  );
+}
