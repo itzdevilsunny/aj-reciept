@@ -33,32 +33,133 @@
   scrollbar-width: none;
 }
 
+/* ==============================================================================
+   PRECISION SINGLE-PAGE PRINT STYLESHEET (A4 / A5 - NO EXTRA BLANK PAGE)
+   ============================================================================== */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm;
+    margin: 4mm 6mm;
   }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box !important;
+  }
+
+  html,
+  body {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   header,
   nav,
+  footer,
+  aside,
   .no-print,
   button,
-  [role="navigation"] {
+  [role="navigation"],
+  .fixed {
     display: none !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
+
   main {
     padding: 0 !important;
     margin: 0 !important;
     max-width: 100% !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
   }
-  body {
-    background-color: #ffffff !important;
-    color: #000000 !important;
+
+  /* Reset outer wrappers */
+  .pb-24,
+  .pb-28,
+  .pb-32,
+  .pt-16,
+  .pt-safe,
+  .pb-safe {
+    padding: 0 !important;
+    margin: 0 !important;
   }
-  #jewelleryMemo {
+
+  /* Single Page Guarantee for both admin (#jewelleryMemo) and customer (#customerVoucher) */
+  #jewelleryMemo,
+  #customerVoucher {
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
-    page-break-inside: avoid;
+    border-radius: 6px !important;
     max-width: 100% !important;
-    border-radius: 4px !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    page-break-before: avoid !important;
+    break-before: avoid !important;
+    position: static !important;
+    transform: none !important;
+    background-color: #ffffff !important;
+  }
+
+  /* Compact vertical padding so memo stays strictly within 1 page */
+  #jewelleryMemo .p-space-lg,
+  #jewelleryMemo .p-4,
+  #customerVoucher .p-4,
+  #customerVoucher .p-5 {
+    padding: 8px 14px !important;
+  }
+
+  #jewelleryMemo .p-space-md,
+  #jewelleryMemo .p-3,
+  #customerVoucher .p-3,
+  #customerVoucher .p-4 {
+    padding: 6px 12px !important;
+  }
+
+  #jewelleryMemo .py-2,
+  #jewelleryMemo .py-2\.5,
+  #customerVoucher .py-2,
+  #customerVoucher .py-2\.5 {
+    padding-top: 3px !important;
+    padding-bottom: 3px !important;
+  }
+
+  #jewelleryMemo .mt-8,
+  #customerVoucher .pt-6 {
+    margin-top: 8px !important;
+    padding-top: 6px !important;
+  }
+
+  #jewelleryMemo h2,
+  #customerVoucher h2 {
+    font-size: 20px !important;
+    line-height: 1.2 !important;
+  }
+
+  #jewelleryMemo .w-12,
+  #jewelleryMemo .h-12,
+  #customerVoucher .w-12,
+  #customerVoucher .h-12 {
+    width: 32px !important;
+    height: 32px !important;
+    font-size: 14px !important;
+    margin-bottom: 4px !important;
   }
 }

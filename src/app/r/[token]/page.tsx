@@ -103,7 +103,7 @@ export default function CustomerReceiptViewPage() {
     : '';
 
   return (
-    <div className="w-full max-w-3xl mx-auto py-2 px-2 sm:px-4 space-y-4">
+    <div className="w-full max-w-3xl mx-auto py-2 px-2 sm:px-4 space-y-4 print:p-0 print:m-0 print:space-y-0 print:max-w-full">
       {/* Top Customer Action Bar (Only Download & Print - No Admin Nav) */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-surface-container-lowest rounded-2xl shadow-sm border border-surface-container-low no-print">
         <div className="flex items-center gap-2.5">

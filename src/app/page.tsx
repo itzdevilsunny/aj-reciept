@@ -834,8 +834,8 @@ export default function CashMemoBuilderPage() {
         </div>
 
         {/* RIGHT COLUMN: Live Stationary Cash Memo Preview */}
-        <div className="lg:col-span-6 w-full">
-          <div className="sticky top-20">
+        <div className="lg:col-span-6 w-full print:w-full print:max-w-full">
+          <div className="sticky top-20 print:static print:top-0">
             <div className="flex items-center justify-between mb-2 px-1 no-print">
               <span className="font-label-sm font-bold text-secondary uppercase tracking-wider flex items-center gap-1">
                 <span className="material-symbols-outlined text-[16px]">visibility</span>

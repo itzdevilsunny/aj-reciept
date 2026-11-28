@@ -257,7 +257,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
   const editDue = Math.max(0, editGrandTotal - Number(editForm?.paid_amount || 0));
 
   return (
-    <div className="flex flex-col w-full pb-32">
+    <div className="flex flex-col w-full pb-32 print:pb-0 print:p-0">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-inverse-surface text-inverse-on-surface px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 no-print border border-outline-variant/30 animate-fadeIn">
@@ -299,7 +299,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         </div>
       </div>
 
-      <div className="p-space-md">
+      <div className="p-space-md print:p-0">
         {/* Physical Stationary Style Cash Memo Voucher */}
         <div className="relative bg-surface-container-lowest rounded-xl shadow-md overflow-hidden border border-surface-container-low" id="jewelleryMemo">
           {/* Top Decorative Gradient Bar */}
