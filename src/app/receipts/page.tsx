@@ -35,6 +35,24 @@ export default function ReceiptsPage() {
       r.customer_phone.includes(search)
   );
 
+  const handleDeleteFromList = async (e: React.MouseEvent, rec: any) => {
+    e.stopPropagation();
+    const ok = confirm(`⚠️ क्या आप रसीद #${rec.receipt_number} (${rec.customer_name}) को स्थायी रूप से हटाना चाहते हैं?\nयह क्रिया पूर्ववत नहीं की जा सकती।`);
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/api/receipts/${rec.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || 'रसीद हटाने में विफल');
+      }
+      setReceipts(receipts.filter((r) => r.id !== rec.id));
+      alert(`रसीद #${rec.receipt_number} हटा दी गई है।`);
+    } catch (err: any) {
+      alert(err.message || 'त्रुटि हुई');
+    }
+  };
+
   return (
     <div className="flex flex-col w-full pb-24 px-space-md">
       <div className="pt-space-md pb-space-sm flex items-center justify-between">
@@ -187,6 +205,16 @@ export default function ReceiptsPage() {
                     >
                       <span className="material-symbols-outlined text-[15px] text-secondary">link</span>
                       <span className="hidden sm:inline">ग्राहक लिंक</span>
+                    </button>
+
+                    {/* Delete Receipt (Admin Only) */}
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteFromList(e, rec)}
+                      className="p-1.5 rounded-lg bg-error-container/20 text-error hover:bg-error-container/40 text-xs font-semibold flex items-center transition-all border border-error/20"
+                      title="रसीद स्थायी रूप से हटाएं"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">delete</span>
                     </button>
                   </div>
                 </div>
