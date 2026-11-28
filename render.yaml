@@ -9,6 +9,12 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 20.18.0
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        value: ananya@2026
+      - key: AUTH_SECRET
+        generateValue: true
       - key: NEXT_PUBLIC_SUPABASE_URL
         sync: false
       - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY

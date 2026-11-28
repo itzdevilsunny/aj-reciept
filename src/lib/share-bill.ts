@@ -66,13 +66,16 @@ export function formatBillShareText(
         year: 'numeric',
       });
 
-  // Digital Receipt link - ONLY included if public domain, never localhost or internal IPs
+  // Private Customer-Only Receipt Link: /r/[token] (Strict Isolation)
+  const appBaseUrl =
+    (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_APP_URL) ||
+    (typeof window !== 'undefined' && window.location?.origin) ||
+    '';
+
+  const token = receipt.public_token || receipt.id;
   let receiptUrl = '';
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    const origin = window.location.origin;
-    if (!origin.includes('localhost') && !origin.includes('127.0.0.1') && !origin.includes('0.0.0.0')) {
-      receiptUrl = `${origin}/receipts/${receipt.id}`;
-    }
+  if (appBaseUrl && token) {
+    receiptUrl = `${appBaseUrl}/r/${token}`;
   }
 
   // Format Itemized List

@@ -2,16 +2,43 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 
 export default function Header() {
+  const pathname = usePathname();
+  const router = useRouter();
   const [shop, setShop] = useState<any>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  // Hide entire header on customer receipt (/r/*) and login (/login)
+  const isCustomerReceipt = pathname?.startsWith('/r/');
+  const isLoginPage = pathname === '/login';
 
   useEffect(() => {
+    if (isCustomerReceipt || isLoginPage) return;
     fetch('/api/shop')
       .then((res) => res.json())
       .then((data) => setShop(data))
       .catch((err) => console.error('Failed to load shop:', err));
-  }, []);
+  }, [isCustomerReceipt, isLoginPage]);
+
+  if (isCustomerReceipt || isLoginPage) {
+    return null;
+  }
+
+  const handleLogout = async () => {
+    if (!confirm('क्या आप लॉगआउट करना चाहते हैं? (Confirm Logout?)')) return;
+    setLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      router.push('/login');
+      router.refresh();
+    } catch (e) {
+      console.error('Logout error:', e);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   return (
     <header className="fixed top-0 w-full z-50 pt-safe bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container-low no-print">
@@ -39,7 +66,7 @@ export default function Header() {
           </div>
         </Link>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <Link
             href="/receipts"
             className="px-2.5 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm font-medium hover:bg-surface-container transition-all flex items-center gap-1"
@@ -55,8 +82,20 @@ export default function Header() {
             className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-all"
             title="दुकान व दरें"
           >
-            <span className="material-symbols-outlined text-[22px]">settings</span>
+            <span className="material-symbols-outlined text-[20px]">settings</span>
           </Link>
+
+          {/* Admin Logout Button */}
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-error-container/20 hover:bg-error-container/30 text-error font-label-sm text-label-sm font-semibold transition-all flex items-center gap-1 border border-error/20"
+            title="एडमिन लॉगआउट (Logout)"
+          >
+            <span className="material-symbols-outlined text-[16px]">logout</span>
+            <span className="hidden sm:inline">लॉगआउट</span>
+          </button>
         </div>
       </div>
     </header>

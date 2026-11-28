@@ -134,7 +134,7 @@ export async function POST(request: Request) {
       const countRes = await tx.query('SELECT COUNT(id) as total FROM receipts');
       const seqNumber = String(Number(countRes.rows[0]?.total || 0) + 1).padStart(3, '0');
       const receiptNumber = `AJ-${year}-${seqNumber}`;
-      const publicToken = crypto.randomBytes(12).toString('hex');
+      const publicToken = crypto.randomBytes(24).toString('base64url');
       const receiptId = `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
       const nowIso = new Date().toISOString();
 

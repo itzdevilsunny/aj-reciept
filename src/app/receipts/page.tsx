@@ -172,6 +172,22 @@ export default function ReceiptsPage() {
                       </svg>
                       <span>Email</span>
                     </a>
+
+                    {/* Copy Customer Isolated Receipt Link */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const token = rec.public_token || rec.id;
+                        const link = `${window.location.origin}/r/${token}`;
+                        navigator.clipboard.writeText(link);
+                        alert(`ग्राहक का सुरक्षित पर्चा लिंक कॉपी हो गया:\n${link}`);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold flex items-center gap-1 border border-outline-variant/50 transition-all"
+                      title="ग्राहक का सुरक्षित डिजिटल रसीद लिंक कॉपी करें"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-secondary">link</span>
+                      <span className="hidden sm:inline">ग्राहक लिंक</span>
+                    </button>
                   </div>
                 </div>
               </div>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import NavigationBar from '@/components/NavigationBar';
 import Header from '@/components/Header';
+import AppShell from '@/components/AppShell';
 
 export const metadata: Metadata = {
   title: 'Ananya Jewellers • Cash Memo & Receipt Generator',
@@ -29,9 +30,7 @@ export default function RootLayout({
       </head>
       <body className="bg-surface text-on-surface antialiased flex flex-col min-h-screen">
         <Header />
-        <main className="flex-1 w-full pt-16 pb-24 bg-surface flex flex-col max-w-6xl mx-auto px-space-md">
-          {children}
-        </main>
+        <AppShell>{children}</AppShell>
         <NavigationBar />
       </body>
     </html>

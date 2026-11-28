@@ -84,6 +84,14 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
     });
   };
 
+  const handleCopyCustomerLink = () => {
+    if (!data?.receipt) return;
+    const token = data.receipt.public_token || data.receipt.id;
+    const link = `${window.location.origin}/r/${token}`;
+    navigator.clipboard.writeText(link);
+    showToast('ग्राहक का निजी लिंक कॉपी हुआ (Customer Link Copied)!');
+  };
+
   const handleSettleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!data?.receipt || !settleAmount || Number(settleAmount) <= 0) return;
@@ -439,6 +447,15 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
             <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/>
           </svg>
           <span>Email</span>
+        </button>
+
+        <button
+          onClick={handleCopyCustomerLink}
+          className="flex-1 min-w-[75px] py-2.5 px-2 rounded-xl bg-surface-container text-on-surface font-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-surface-container-high transition-all text-xs"
+          title="ग्राहक का सुरक्षित डिजिटल रसीद लिंक कॉपी करें"
+        >
+          <span className="material-symbols-outlined text-[17px] text-secondary">link</span>
+          <span>ग्राहक लिंक</span>
         </button>
 
         {Number(receipt.due_balance) > 0 && (

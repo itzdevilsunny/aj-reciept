@@ -69,6 +69,7 @@ export default function CashMemoBuilderPage() {
   const [discount, setDiscount] = useState(0);
   const [applyGst, setApplyGst] = useState(true);
   const [paidAmount, setPaidAmount] = useState<number>(50000);
+  const [isDueLocked, setIsDueLocked] = useState(true);
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [notes, setNotes] = useState('');
 
@@ -567,12 +568,22 @@ export default function CashMemoBuilderPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-outline mb-0.5">मज़दूरी (₹)</label>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="text-[11px] text-outline">मज़दूरी</label>
+                        <button
+                          type="button"
+                          onClick={() => updateItem(idx, 'making_charge_type', item.making_charge_type === 'flat' ? 'per_gram' : 'flat')}
+                          className="text-[10px] text-secondary font-bold hover:underline"
+                          title="मज़दूरी का प्रकार बदलें (प्रति ग्राम या एकमुश्त)"
+                        >
+                          {item.making_charge_type === 'flat' ? 'एकमुश्त' : '₹/g'}
+                        </button>
+                      </div>
                       <input
                         type="number"
                         value={item.making_charge_rate || ''}
                         onChange={(e) => updateItem(idx, 'making_charge_rate', Number(e.target.value))}
-                        placeholder="0"
+                        placeholder={item.making_charge_type === 'flat' ? 'कुल ₹' : '₹/g'}
                         className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-sm font-numeric-table text-on-surface"
                       />
                     </div>
@@ -726,34 +737,57 @@ export default function CashMemoBuilderPage() {
                 </div>
               </div>
 
-              {/* Option B: Fill Due Amount (बकाया उधार) */}
+              {/* Option B: Fill Due Amount (बकाया उधार) with Unlock Toggle */}
               <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container">
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-bold text-error flex items-center gap-1">
                     <span className="material-symbols-outlined text-[16px]">pending_actions</span>
                     <span>बकाया उधार (Due Amount) ₹</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setPaidAmount(0)}
-                    className="text-[11px] text-error font-bold hover:underline"
-                  >
-                    पूरा उधार
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsDueLocked(!isDueLocked)}
+                      className={`text-[10px] font-bold flex items-center gap-0.5 px-1.5 py-0.5 rounded transition-all ${
+                        isDueLocked
+                          ? 'text-outline bg-surface-container hover:text-on-surface'
+                          : 'text-error bg-error-container/30'
+                      }`}
+                      title={isDueLocked ? 'बकाया राशि मैन्युअल बदलने के लिए अनलॉक करें' : 'ऑटो-कैलकुलेशन लॉक करें'}
+                    >
+                      <span className="material-symbols-outlined text-[12px]">
+                        {isDueLocked ? 'lock' : 'lock_open'}
+                      </span>
+                      <span>{isDueLocked ? 'अनलॉक' : 'लॉक'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaidAmount(0)}
+                      className="text-[11px] text-error font-bold hover:underline"
+                    >
+                      पूरा उधार
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="number"
+                  readOnly={isDueLocked}
                   value={dueBalance === 0 ? '0' : dueBalance || ''}
                   onChange={(e) => {
+                    if (isDueLocked) return;
                     const inputDue = e.target.value === '' ? 0 : Number(e.target.value);
                     const calcPaid = Math.max(0, grandTotal - inputDue);
                     setPaidAmount(calcPaid);
                   }}
                   placeholder="0"
-                  className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg font-numeric-table text-lg font-bold text-error border border-error/40 focus:outline-none focus:border-error"
+                  className={`w-full px-3 py-2 rounded-lg font-numeric-table text-lg font-bold border transition-all ${
+                    isDueLocked
+                      ? 'bg-surface-container text-error/80 border-transparent cursor-not-allowed'
+                      : 'bg-surface-container-lowest text-error border-error/50 focus:outline-none focus:border-error ring-1 ring-error/20'
+                  }`}
                 />
                 <div className="flex justify-between items-center mt-1 text-[11px] text-outline">
-                  <span>खाता में बाक़ी राशि</span>
+                  <span>{isDueLocked ? 'ऑटो-कैलकुलेटेड (Auto-locked)' : 'मैन्युअल एडिट सक्रिय (Manual override)'}</span>
                   {dueBalance > 0 && (
                     <span className="text-error font-semibold">उधार दर्ज होगा</span>
                   )}
@@ -907,7 +941,8 @@ export default function CashMemoBuilderPage() {
                         )}
                         {it.making_charge_total > 0 && (
                           <span className="text-[10px] text-outline block">
-                            मज़दूरी: ₹{it.making_charge_total}
+                            मज़दूरी: ₹{it.making_charge_total.toLocaleString('en-IN')}
+                            {it.making_charge_type === 'per_gram' ? ` (₹${it.making_charge_rate}/g)` : ' (एकमुश्त)'}
                           </span>
                         )}
                       </div>

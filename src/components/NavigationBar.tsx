@@ -7,6 +7,11 @@ import { usePathname } from 'next/navigation';
 export default function NavigationBar() {
   const pathname = usePathname();
 
+  // Hide bottom navigation on customer receipt view (/r/*) and login (/login)
+  if (pathname?.startsWith('/r/') || pathname === '/login') {
+    return null;
+  }
+
   const navItems = [
     { label: 'नया बिल (New Bill)', icon: 'add_circle', href: '/' },
     { label: 'रसीदें (Saved Bills)', icon: 'receipt_long', href: '/receipts' },
