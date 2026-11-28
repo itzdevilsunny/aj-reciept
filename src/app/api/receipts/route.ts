@@ -3,6 +3,8 @@ import { query, transaction } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import crypto from 'crypto';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: Request) {
   await initializeDatabase();
   const { searchParams } = new URL(request.url);

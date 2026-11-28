@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BullionRates } from '@/lib/types';
 
 interface RateTickerProps {
@@ -10,7 +10,7 @@ interface RateTickerProps {
 
 export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
   const [isEditing, setIsEditing] = useState(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<any>({
     gold_24k_10g: rates?.gold_24k_10g || 72450,
     gold_22k_10g: rates?.gold_22k_10g || 66800,
     gold_18k_10g: rates?.gold_18k_10g || 54650,
@@ -18,33 +18,103 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
     silver_1g: rates?.silver_1g || 88.5,
   });
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
+
+  // Sync formData whenever rates change from parent
+  useEffect(() => {
+    if (rates && !isEditing) {
+      setFormData({
+        gold_24k_10g: rates.gold_24k_10g || 72450,
+        gold_22k_10g: rates.gold_22k_10g || 66800,
+        gold_18k_10g: rates.gold_18k_10g || 54650,
+        silver_1kg: rates.silver_1kg || 88500,
+        silver_1g: rates.silver_1g || 88.5,
+      });
+    }
+  }, [rates, isEditing]);
+
+  const handleOpenEdit = () => {
+    setErrorMsg('');
+    setFormData({
+      gold_24k_10g: rates?.gold_24k_10g || 72450,
+      gold_22k_10g: rates?.gold_22k_10g || 66800,
+      gold_18k_10g: rates?.gold_18k_10g || 54650,
+      silver_1kg: rates?.silver_1kg || 88500,
+      silver_1g: rates?.silver_1g || 88.5,
+    });
+    setIsEditing(true);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
+
+    const g24 = Number(formData.gold_24k_10g);
+    const g22 = Number(formData.gold_22k_10g);
+    const s1 = Number(formData.silver_1g);
+
+    if (isNaN(g24) || g24 <= 0 || isNaN(g22) || g22 <= 0 || isNaN(s1) || s1 <= 0) {
+      const err = 'कृपया सभी दरों के लिए मान्य धनात्मक संख्या दर्ज करें (Valid positive numbers required)';
+      setErrorMsg(err);
+      return;
+    }
+
     setSaving(true);
     try {
+      const payload = {
+        gold_24k_10g: g24,
+        gold_22k_10g: g22,
+        gold_18k_10g: Number(formData.gold_18k_10g || Math.round(g24 * 0.75)),
+        silver_1g: s1,
+        silver_1kg: Number(formData.silver_1kg || Math.round(s1 * 1000)),
+      };
+
       const res = await fetch('/api/rates', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        setIsEditing(false);
-        if (onRatesUpdated) onRatesUpdated();
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const msg = errJson.error || `त्रुटि ${res.status}: दर अपडेट नहीं हो सकी`;
+        setErrorMsg(msg);
+        alert(msg);
+        return;
       }
-    } catch (err) {
+
+      setIsEditing(false);
+      setToastMessage('सराफा भाव सफलतापूर्वक अपडेट हो गया! (Rates updated successfully)');
+      setTimeout(() => setToastMessage(''), 3000);
+
+      if (onRatesUpdated) {
+        onRatesUpdated();
+      }
+    } catch (err: any) {
       console.error('Failed to update rates:', err);
+      const msg = err?.message || 'सर्वर से कनेक्ट करने में त्रुटि';
+      setErrorMsg(msg);
+      alert(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const g24k = rates?.gold_24k_10g || 72450;
-  const g22k = rates?.gold_22k_10g || 66800;
-  const s1g = rates?.silver_1g || 88.5;
+  const g24k = Number(rates?.gold_24k_10g || 72450);
+  const g22k = Number(rates?.gold_22k_10g || 66800);
+  const s1g = Number(rates?.silver_1g || 88.5);
 
   return (
-    <div className="px-space-md my-space-sm">
+    <div className="px-space-md my-space-sm relative">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-inverse-surface text-inverse-on-surface px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-outline-variant/30 animate-fadeIn">
+          <span className="material-symbols-outlined text-[18px] text-tertiary-fixed">check_circle</span>
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
       <div className="rounded-xl bg-surface-container-low p-space-sm shadow-sm flex items-center justify-between gap-space-sm overflow-x-auto no-scrollbar">
         {/* Branch / Live Indicator */}
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -57,7 +127,7 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
               MCX नौबतपुर
             </span>
             <span className="font-label-sm text-label-sm text-outline">
-              Live {rates?.updated_at ? new Date(rates.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '10:45 AM'}
+              Live {rates?.updated_at ? new Date(rates.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Live'}
             </span>
           </div>
         </div>
@@ -114,95 +184,105 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
 
         {/* Edit Rates Button */}
         <button
-          onClick={() => {
-            setFormData({
-              gold_24k_10g: g24k,
-              gold_22k_10g: g22k,
-              gold_18k_10g: rates?.gold_18k_10g || 54650,
-              silver_1kg: rates?.silver_1kg || 88500,
-              silver_1g: s1g,
-            });
-            setIsEditing(true);
-          }}
-          className="p-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high flex-shrink-0 transition-all text-xs flex items-center gap-1"
+          type="button"
+          onClick={handleOpenEdit}
+          className="p-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high flex-shrink-0 transition-all text-xs flex items-center gap-1 border border-outline-variant/30"
           title="आज का भाव बदलें"
         >
-          <span className="material-symbols-outlined text-[16px]">edit</span>
-          <span className="hidden sm:inline font-label-sm">दर बदलें</span>
+          <span className="material-symbols-outlined text-[16px] text-secondary">edit</span>
+          <span className="hidden sm:inline font-label-sm font-semibold">दर बदलें</span>
         </button>
       </div>
 
       {/* Edit Rates Modal */}
       {isEditing && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-xl max-w-sm w-full p-5 shadow-xl border border-surface-container">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-title-sm text-title-sm font-semibold text-on-surface">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-surface-container-lowest rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-surface-container animate-scaleIn">
+            <div className="flex items-center justify-between mb-4 border-b border-surface-container pb-3">
+              <h3 className="font-title-sm text-title-sm font-semibold text-on-surface flex items-center gap-2">
+                <span className="material-symbols-outlined text-secondary text-[20px]">currency_rupee</span>
                 आज का सराफा भाव (Daily Rates)
               </h3>
               <button
+                type="button"
                 onClick={() => setIsEditing(false)}
-                className="text-on-surface-variant hover:text-on-surface p-1"
+                className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg hover:bg-surface-container transition-all"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
 
+            {errorMsg && (
+              <div className="mb-3 p-2.5 rounded-xl bg-error-container/30 border border-error/30 text-error text-xs font-semibold flex items-center gap-2">
+                <span className="material-symbols-outlined text-[16px] shrink-0">error</span>
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSave} className="space-y-3">
               <div>
-                <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1">
+                <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1 font-medium">
                   सोना 24K (प्रति 10 ग्राम) ₹
                 </label>
                 <input
                   type="number"
-                  value={formData.gold_24k_10g}
-                  onChange={(e) => setFormData({ ...formData, gold_24k_10g: Number(e.target.value) })}
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table text-on-surface border border-outline-variant focus:outline-none focus:ring-1 focus:ring-secondary"
+                  step="any"
+                  value={formData.gold_24k_10g ?? ''}
+                  onChange={(e) => setFormData({ ...formData, gold_24k_10g: e.target.value === '' ? '' : Number(e.target.value) })}
+                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table font-semibold text-on-surface border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/50"
                   required
                 />
               </div>
 
               <div>
-                <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1">
+                <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1 font-medium">
                   सोना 22K 916 (प्रति 10 ग्राम) ₹
                 </label>
                 <input
                   type="number"
-                  value={formData.gold_22k_10g}
-                  onChange={(e) => setFormData({ ...formData, gold_22k_10g: Number(e.target.value) })}
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table text-on-surface border border-outline-variant focus:outline-none focus:ring-1 focus:ring-secondary"
+                  step="any"
+                  value={formData.gold_22k_10g ?? ''}
+                  onChange={(e) => setFormData({ ...formData, gold_22k_10g: e.target.value === '' ? '' : Number(e.target.value) })}
+                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table font-semibold text-on-surface border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/50"
                   required
                 />
               </div>
 
               <div>
-                <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1">
+                <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1 font-medium">
                   चांदी (प्रति ग्राम) ₹
                 </label>
                 <input
                   type="number"
-                  step="0.1"
-                  value={formData.silver_1g}
-                  onChange={(e) => setFormData({ ...formData, silver_1g: Number(e.target.value) })}
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table text-on-surface border border-outline-variant focus:outline-none focus:ring-1 focus:ring-secondary"
+                  step="any"
+                  value={formData.silver_1g ?? ''}
+                  onChange={(e) => setFormData({ ...formData, silver_1g: e.target.value === '' ? '' : Number(e.target.value) })}
+                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table font-semibold text-on-surface border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/50"
                   required
                 />
               </div>
 
-              <div className="flex gap-2 pt-2">
+              <div className="flex gap-2 pt-3">
                 <button
                   type="button"
                   onClick={() => setIsEditing(false)}
-                  className="flex-1 py-2 rounded-lg bg-surface-container text-on-surface font-label-md font-semibold"
+                  className="flex-1 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md font-semibold transition-all"
                 >
                   रद्द करें
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 py-2 rounded-lg bg-secondary text-on-secondary font-label-md font-semibold hover:bg-secondary/90 transition-all"
+                  className="flex-1 py-2.5 rounded-xl bg-secondary text-on-secondary font-label-md font-bold hover:bg-secondary/90 transition-all shadow-md disabled:opacity-60 flex items-center justify-center gap-1.5"
                 >
-                  {saving ? 'सहेज रहे हैं...' : 'दर अपडेट करें'}
+                  {saving ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-on-secondary border-t-transparent rounded-full animate-spin"></span>
+                      <span>सहेज रहे हैं...</span>
+                    </>
+                  ) : (
+                    <span>दर अपडेट करें</span>
+                  )}
                 </button>
               </div>
             </form>

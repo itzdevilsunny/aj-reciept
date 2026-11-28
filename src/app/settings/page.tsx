@@ -20,7 +20,7 @@ export default function SettingsPage() {
   const [savingShop, setSavingShop] = useState(false);
 
   const fetchData = () => {
-    fetch('/api/shop')
+    fetch('/api/shop', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         setShop(data);
@@ -36,7 +36,7 @@ export default function SettingsPage() {
         });
       });
 
-    fetch('/api/rates')
+    fetch('/api/rates', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => setRates(data));
   };

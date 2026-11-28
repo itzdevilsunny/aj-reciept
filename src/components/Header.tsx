@@ -16,7 +16,7 @@ export default function Header() {
 
   useEffect(() => {
     if (isCustomerReceipt || isLoginPage) return;
-    fetch('/api/shop')
+    fetch('/api/shop', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => setShop(data))
       .catch((err) => console.error('Failed to load shop:', err));

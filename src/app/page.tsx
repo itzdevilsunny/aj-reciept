@@ -80,12 +80,12 @@ export default function CashMemoBuilderPage() {
 
   // Load shop & bullion rates & auto sequential bill number
   useEffect(() => {
-    fetch('/api/shop')
+    fetch('/api/shop', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => setShop(data))
       .catch((err) => console.error(err));
 
-    fetch('/api/rates')
+    fetch('/api/rates', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         setRates(data);
