@@ -18,6 +18,15 @@ export default function SettingsPage() {
     pos_id: '',
   });
   const [savingShop, setSavingShop] = useState(false);
+  const [secInfo, setSecInfo] = useState<any>(null);
+  const [secMsg, setSecMsg] = useState<string | null>(null);
+  const [secErr, setSecErr] = useState<string | null>(null);
+  const [savingSec, setSavingSec] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryPin, setRecoveryPin] = useState('');
 
   const fetchData = () => {
     fetch('/api/shop', { cache: 'no-store' })
@@ -39,6 +48,16 @@ export default function SettingsPage() {
     fetch('/api/rates', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => setRates(data));
+
+    fetch('/api/auth/security', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((sec) => {
+        if (sec) {
+          setSecInfo(sec);
+          setRecoveryEmail(sec.recoveryEmail || '');
+        }
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -62,6 +81,70 @@ export default function SettingsPage() {
       console.error(err);
     } finally {
       setSavingShop(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecErr(null);
+    setSecMsg(null);
+    if (newPassword.trim().length < 6) {
+      setSecErr('नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए (Min 6 characters).');
+      return;
+    }
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      setSecErr('दोनों पासवर्ड मेल नहीं खा रहे (Passwords do not match).');
+      return;
+    }
+    setSavingSec(true);
+    try {
+      const res = await fetch('/api/auth/security', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'change_password',
+          currentPassword,
+          newPassword: newPassword.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'पासवर्ड बदलने में त्रुटि');
+      setSecMsg(json.message);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      fetchData();
+    } catch (err: any) {
+      setSecErr(err.message);
+    } finally {
+      setSavingSec(false);
+    }
+  };
+
+  const handleSaveRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecErr(null);
+    setSecMsg(null);
+    setSavingSec(true);
+    try {
+      const res = await fetch('/api/auth/security', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_recovery',
+          recoveryEmail: recoveryEmail.trim(),
+          recoveryPin: recoveryPin.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'रिकवरी सेटिंग सहेजने में त्रुटि');
+      setSecMsg(json.message);
+      setRecoveryPin('');
+      fetchData();
+    } catch (err: any) {
+      setSecErr(err.message);
+    } finally {
+      setSavingSec(false);
     }
   };
 
@@ -227,6 +310,120 @@ export default function SettingsPage() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Admin Security & Password Recovery Setup */}
+      <div className="mt-space-md bg-surface-container-lowest rounded-xl p-space-md border border-surface-container-low shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container-low pb-2">
+          <div>
+            <h2 className="font-title-sm font-semibold text-on-surface">
+              एडमिन सुरक्षा एवं पासवर्ड (Admin Security &amp; Forgot Password Setup)
+            </h2>
+            <p className="text-[11px] text-outline">
+              Username: <span className="font-mono font-bold text-secondary">{secInfo?.username || 'admin'}</span>
+              {' • '}
+              Password Mode: <span className="font-semibold">{secInfo?.hasCustomPassword ? 'Custom DB Password' : 'Env Default'}</span>
+              {' • '}
+              Recovery PIN: <span className="font-semibold">{secInfo?.hasRecoveryPin ? 'Configured ✅' : 'Not Set'}</span>
+            </p>
+          </div>
+        </div>
+
+        {secMsg && (
+          <div className="p-2.5 rounded-lg bg-tertiary-fixed/40 border border-secondary/30 text-on-tertiary-fixed text-xs font-semibold">
+            {secMsg}
+          </div>
+        )}
+        {secErr && (
+          <div className="p-2.5 rounded-lg bg-error-container/20 border border-error/30 text-error text-xs font-semibold">
+            {secErr}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Update Recovery Email & Backup PIN */}
+          <form onSubmit={handleSaveRecovery} className="space-y-2.5 p-3 rounded-xl bg-surface-container-low/60 border border-surface-container">
+            <h3 className="text-xs font-bold text-on-surface">पासवर्ड रिकवरी सेटअप (Forgot Password Setup)</h3>
+            <div>
+              <label className="block font-label-sm text-outline mb-1">Owner Recovery Email (OTP के लिए)</label>
+              <input
+                type="email"
+                value={recoveryEmail}
+                onChange={(e) => setRecoveryEmail(e.target.value)}
+                placeholder="owner@gmail.com"
+                className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface"
+              />
+            </div>
+            <div>
+              <label className="block font-label-sm text-outline mb-1">
+                Backup Recovery PIN (कम से कम 4 अंक/अक्षर){secInfo?.hasRecoveryPin ? ' — बदलने हेतु नया भरें' : ''}
+              </label>
+              <input
+                type="password"
+                value={recoveryPin}
+                onChange={(e) => setRecoveryPin(e.target.value)}
+                placeholder="उदा. 801109 या गुप्त PIN"
+                className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingSec}
+              className="w-full py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold hover:bg-secondary/90 disabled:opacity-50"
+            >
+              {savingSec ? 'सहेज रहे...' : 'रिकवरी सेटिंग सहेजें (Save Recovery)'}
+            </button>
+          </form>
+
+          {/* Change Admin Password */}
+          <form onSubmit={handleChangePassword} className="space-y-2.5 p-3 rounded-xl bg-surface-container-low/60 border border-surface-container">
+            <h3 className="text-xs font-bold text-on-surface">लॉगिन पासवर्ड बदलें (Change Password)</h3>
+            <div>
+              <label className="block font-label-sm text-outline mb-1">वर्तमान पासवर्ड (Current Password)</label>
+              <input
+                type="password"
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-label-sm text-outline mb-1">नया पासवर्ड (New)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Min 6 chars"
+                  className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface"
+                />
+              </div>
+              <div>
+                <label className="block font-label-sm text-outline mb-1">पुष्टि (Confirm)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm"
+                  className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingSec}
+              className="w-full py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:opacity-90 disabled:opacity-50"
+            >
+              {savingSec ? 'अपडेट हो रहा...' : 'पासवर्ड बदलें (Update Password)'}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

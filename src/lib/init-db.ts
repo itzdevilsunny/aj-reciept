@@ -359,6 +359,20 @@ async function runInitialization() {
     );
   `);
 
+  await query(`
+    CREATE TABLE IF NOT EXISTS admin_credentials (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL DEFAULT 'admin',
+      password_hash TEXT,
+      recovery_email TEXT,
+      recovery_pin_hash TEXT,
+      reset_otp_hash TEXT,
+      reset_otp_expires TEXT,
+      auth_version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT
+    );
+  `);
+
   // Apply non-destructive additive migrations for existing installations
   if (dbType === 'postgres') {
     await ensurePostgresColumns();

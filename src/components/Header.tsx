@@ -2,11 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 
 export default function Header() {
   const pathname = usePathname();
-  const router = useRouter();
   const [shop, setShop] = useState<any>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -16,10 +15,20 @@ export default function Header() {
 
   useEffect(() => {
     if (isCustomerReceipt || isLoginPage) return;
-    fetch('/api/shop', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data) => setShop(data))
-      .catch((err) => console.error('Failed to load shop:', err));
+
+    // Verify active session cleanly on mount so stale browser tabs lock immediately if logged out/password changed
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => {
+        if (res.status === 401) {
+          window.location.replace('/login');
+          return null;
+        }
+        return fetch('/api/shop', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
+      })
+      .then((data) => {
+        if (data) setShop(data);
+      })
+      .catch((err) => console.error('Failed to verify session/shop:', err));
   }, [isCustomerReceipt, isLoginPage]);
 
   if (isCustomerReceipt || isLoginPage) {
@@ -27,12 +36,11 @@ export default function Header() {
   }
 
   const handleLogout = async () => {
-    if (!confirm('क्या आप लॉगआउट करना चाहते हैं? (Confirm Logout?)')) return;
+    if (!confirm('क्या आप लॉगआउट / लॉक करना चाहते हैं? (Confirm Counter Lock & Logout?)')) return;
     setLoggingOut(true);
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
-      router.push('/login');
-      router.refresh();
+      window.location.replace('/login');
     } catch (e) {
       console.error('Logout error:', e);
     } finally {
