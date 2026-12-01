@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { query, transaction } from '@/lib/db';
+import { query, transaction, getDatabaseType } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
 import {
@@ -391,6 +391,9 @@ export async function POST(request: Request) {
         paymentStatus = 'DUE';
       }
 
+      const isPg = getDatabaseType() === 'postgres';
+      const toDbBool = (v: boolean) => (isPg ? Boolean(v) : v ? 1 : 0);
+
       // 6. Insert Receipt
       await tx.query(
         `INSERT INTO receipts (
@@ -436,7 +439,7 @@ export async function POST(request: Request) {
           numDiscount,
           roundOff,
           afterDiscount,
-          apply_gst ? 1 : 0,
+          toDbBool(Boolean(apply_gst)),
           gstAmount,
           currentBillTotal,
           currentBillTotal,
@@ -447,7 +450,7 @@ export async function POST(request: Request) {
           newLdt,
           finalDues,
           finalDues,
-          manual_dues_override ? 1 : 0,
+          toDbBool(Boolean(manual_dues_override)),
           amountInWords,
           payment_mode,
           paymentStatus,
@@ -496,7 +499,7 @@ export async function POST(request: Request) {
             it.making_charge,
             it.amount,
             it.amount,
-            it.manual_amount_override ? 1 : 0,
+            toDbBool(Boolean(it.manual_amount_override)),
           ]
         );
       }
@@ -543,13 +546,13 @@ export async function POST(request: Request) {
       await tx.query(
         `UPDATE customers
          SET running_due_balance = $1,
-             khata_balance = $1,
-             last_deposit_date = $2,
-             total_purchases = $3,
+             khata_balance = $2,
+             last_deposit_date = $3,
+             total_purchases = $4,
              is_regular = 1,
-             updated_at = $4
-         WHERE id = $5`,
-        [nextCustomerBalance, newLdt, nextTotalPurchases, nowIso, effectiveCustomerId]
+             updated_at = $5
+         WHERE id = $6`,
+        [nextCustomerBalance, nextCustomerBalance, newLdt, nextTotalPurchases, nowIso, effectiveCustomerId]
       );
 
       // Ledger entry for auditability
