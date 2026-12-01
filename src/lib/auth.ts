@@ -7,7 +7,7 @@ const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'ananya';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'ananya@2026';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'ananya-jewellers-secret-key-2026-patna-naubatpur';
 
-export const SESSION_COOKIE_NAME = 'aj_admin_session';
+export const SESSION_COOKIE_NAME = 'aj_shop_session_v2';
 
 export interface SessionPayload {
   username: string;

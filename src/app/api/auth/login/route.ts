@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     }
 
     const remember = Boolean(rememberMe);
-    const ttlMs = remember ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
+    const ttlMs = remember ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
     const token = createSessionToken(result.username, {
       ttlMs,
       authVersion: result.authVersion,

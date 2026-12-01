@@ -10,7 +10,7 @@
     padding: 0;
     background-color: #f9f9ff;
     color: #111c2c;
-    font-family: var(--font-inter), 'Inter', var(--font-noto-sans), 'Noto Sans', sans-serif;
+    font-family: var(--font-inter), 'Inter', 'Noto Sans Devanagari', var(--font-noto-sans), 'Noto Sans', sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 

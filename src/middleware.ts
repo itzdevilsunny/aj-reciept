@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-const SESSION_COOKIE_NAME = 'aj_admin_session';
+const SESSION_COOKIE_NAME = 'aj_shop_session_v2';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'ananya-jewellers-secret-key-2026-patna-naubatpur';
 
 // Web Crypto API verification compatible with Next.js Edge Runtime
@@ -95,9 +95,13 @@ export async function middleware(request: NextRequest) {
   if (pathname === '/login') {
     if (authenticated) {
       // Already logged in, redirect to home
-      return NextResponse.redirect(new URL('/', request.url));
+      const redir = NextResponse.redirect(new URL('/', request.url));
+      redir.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      return redir;
     }
-    return NextResponse.next();
+    const res = NextResponse.next();
+    res.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    return res;
   }
 
   // 5. Protected Admin Routes & APIs
@@ -110,15 +114,19 @@ export async function middleware(request: NextRequest) {
       );
     }
 
-    // For web pages, redirect to /login with redirect callback
+    // For web pages, redirect to /login with redirect callback (never cache redirect)
     const loginUrl = new URL('/login', request.url);
     if (pathname !== '/') {
       loginUrl.searchParams.set('next', pathname);
     }
-    return NextResponse.redirect(loginUrl);
+    const redir = NextResponse.redirect(loginUrl);
+    redir.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    return redir;
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next();
+  res.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  return res;
 }
 
 export const config = {
