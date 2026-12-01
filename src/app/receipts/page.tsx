@@ -91,7 +91,8 @@ export default function ReceiptsPage() {
       ) : filtered.length > 0 ? (
         <div className="space-y-3 mt-2">
           {filtered.map((rec) => {
-            const waUrl = getWhatsAppShareUrl(rec, [], shop);
+            const recItems = Array.isArray(rec.items) ? rec.items : [];
+            const waUrl = getWhatsAppShareUrl(rec, recItems, shop);
             const currentBill = Number(rec.current_bill_total ?? rec.grand_total ?? 0);
             const finalDues = Number(rec.final_dues ?? rec.due_balance ?? 0);
             const dateStr = rec.issued_date
@@ -153,12 +154,16 @@ export default function ReceiptsPage() {
                     </div>
                   </div>
 
-                  {rec.first_item_name && (
-                    <div className="mt-2 text-xs text-on-surface-variant flex items-center justify-between">
-                      <span className="font-medium text-on-surface">
-                        {rec.first_item_name} {rec.first_item_purity ? `(${rec.first_item_purity})` : ''}
+                  {(recItems.length > 0 || rec.first_item_name) && (
+                    <div className="mt-2 text-xs text-on-surface-variant flex items-center justify-between gap-2">
+                      <span className="font-medium text-on-surface truncate">
+                        {recItems.length > 1
+                          ? `${recItems.map((it: any) => it.description || it.name).filter(Boolean).join(', ')} (${recItems.length} items)`
+                          : recItems.length === 1
+                          ? `${recItems[0].description || recItems[0].name} ${recItems[0].purity ? `(${recItems[0].purity})` : ''}`
+                          : `${rec.first_item_name} ${rec.first_item_purity ? `(${rec.first_item_purity})` : ''}`}
                       </span>
-                      <span className="text-outline">{rec.payment_mode}</span>
+                      <span className="text-outline shrink-0">{rec.payment_mode}</span>
                     </div>
                   )}
                 </div>
@@ -194,7 +199,7 @@ export default function ReceiptsPage() {
                           '';
                         await shareBillViaEmail({
                           receipt: rec,
-                          items: [],
+                          items: recItems,
                           shop,
                           recipientEmail: emailToUse,
                           onToast: (msg) => alert(msg),

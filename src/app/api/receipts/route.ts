@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { query, transaction, getDatabaseType } from '@/lib/db';
+import { query, transaction } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
 import {
@@ -50,8 +50,8 @@ export async function GET(request: Request) {
     `SELECT r.*,
       c.customer_code as joined_customer_code,
       c.email as customer_email,
-      (SELECT COALESCE(description, name) FROM receipt_items WHERE receipt_id = r.id ORDER BY sr_no ASC LIMIT 1) as first_item_name,
-      (SELECT purity FROM receipt_items WHERE receipt_id = r.id ORDER BY sr_no ASC LIMIT 1) as first_item_purity
+      (SELECT COALESCE(description, name) FROM receipt_items WHERE receipt_id = r.id ORDER BY COALESCE(sr_no, 1) ASC, id ASC LIMIT 1) as first_item_name,
+      (SELECT purity FROM receipt_items WHERE receipt_id = r.id ORDER BY COALESCE(sr_no, 1) ASC, id ASC LIMIT 1) as first_item_purity
      FROM receipts r
      LEFT JOIN customers c ON c.id = r.customer_id
      ORDER BY r.created_at DESC
@@ -59,9 +59,27 @@ export async function GET(request: Request) {
     [limit]
   );
 
+  // Batch-load all line items so Saved Bills list & WhatsApp/Email shares include every product on each receipt
+  const receiptIds = res.rows.map((r: any) => r.id).filter(Boolean);
+  const itemsByReceiptId: Record<string, any[]> = {};
+  if (receiptIds.length > 0) {
+    const placeholders = receiptIds.map((_, i) => `$${i + 1}`).join(', ');
+    const itemsRes = await query(
+      `SELECT * FROM receipt_items WHERE receipt_id IN (${placeholders}) ORDER BY COALESCE(sr_no, 1) ASC, id ASC`,
+      receiptIds
+    );
+    for (const item of itemsRes.rows) {
+      if (!itemsByReceiptId[item.receipt_id]) {
+        itemsByReceiptId[item.receipt_id] = [];
+      }
+      itemsByReceiptId[item.receipt_id].push(item);
+    }
+  }
+
   const rows = res.rows.map((r: any) => ({
     ...r,
     customer_code: r.customer_code ?? r.joined_customer_code ?? null,
+    items: itemsByReceiptId[r.id] || [],
   }));
 
   return NextResponse.json(rows);
@@ -280,8 +298,8 @@ export async function POST(request: Request) {
           item.net_wt !== undefined && item.net_wt !== null
             ? Number(item.net_wt)
             : item.net_weight !== undefined && item.net_weight !== null
-            ? Number(item.net_weight)
-            : computedNet;
+              ? Number(item.net_weight)
+              : computedNet;
         const rate = Number(item.rate ?? item.metal_rate ?? 0);
 
         const makingType =
@@ -294,10 +312,10 @@ export async function POST(request: Request) {
           makingType === 'per_gram' && makingRate > 0
             ? Number((Math.abs(netWt) * makingRate).toFixed(2))
             : makingType === 'percent' && makingRate > 0
-            ? Number((Math.abs(metalVal) * (makingRate / 100)).toFixed(2))
-            : item.making_charge !== undefined && item.making_charge !== null
-            ? Number(item.making_charge)
-            : Number(makingRate.toFixed(2));
+              ? Number((Math.abs(metalVal) * (makingRate / 100)).toFixed(2))
+              : item.making_charge !== undefined && item.making_charge !== null
+                ? Number(item.making_charge)
+                : Number(makingRate.toFixed(2));
 
         const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
         const amount =
@@ -374,9 +392,6 @@ export async function POST(request: Request) {
       }
 
       // 6. Insert Receipt
-      const isPg = getDatabaseType() === 'postgres';
-      const toDbBool = (v: boolean) => (isPg ? Boolean(v) : v ? 1 : 0);
-
       await tx.query(
         `INSERT INTO receipts (
           id, shop_id, receipt_number, public_token, memo_type, issued_date, issued_time,
@@ -421,7 +436,7 @@ export async function POST(request: Request) {
           numDiscount,
           roundOff,
           afterDiscount,
-          toDbBool(Boolean(apply_gst)),
+          apply_gst ? 1 : 0,
           gstAmount,
           currentBillTotal,
           currentBillTotal,
@@ -432,7 +447,7 @@ export async function POST(request: Request) {
           newLdt,
           finalDues,
           finalDues,
-          toDbBool(Boolean(manual_dues_override)),
+          manual_dues_override ? 1 : 0,
           amountInWords,
           payment_mode,
           paymentStatus,
@@ -481,7 +496,7 @@ export async function POST(request: Request) {
             it.making_charge,
             it.amount,
             it.amount,
-            toDbBool(Boolean(it.manual_amount_override)),
+            it.manual_amount_override ? 1 : 0,
           ]
         );
       }
@@ -528,13 +543,13 @@ export async function POST(request: Request) {
       await tx.query(
         `UPDATE customers
          SET running_due_balance = $1,
-             khata_balance = $2,
-             last_deposit_date = $3,
-             total_purchases = $4,
+             khata_balance = $1,
+             last_deposit_date = $2,
+             total_purchases = $3,
              is_regular = 1,
-             updated_at = $5
-         WHERE id = $6`,
-        [nextCustomerBalance, nextCustomerBalance, newLdt, nextTotalPurchases, nowIso, effectiveCustomerId]
+             updated_at = $4
+         WHERE id = $5`,
+        [nextCustomerBalance, newLdt, nextTotalPurchases, nowIso, effectiveCustomerId]
       );
 
       // Ledger entry for auditability

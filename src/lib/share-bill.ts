@@ -61,19 +61,37 @@ export function formatBillShareText(
   const token = receipt.public_token || receipt.id;
   const receiptUrl = appBaseUrl && token ? `${appBaseUrl.replace(/\/$/, '')}/r/${token}` : '';
 
+  const effectiveItems =
+    items && items.length > 0
+      ? items
+      : Array.isArray(receipt?.items) && receipt.items.length > 0
+      ? receipt.items
+      : [];
+
   let itemsFormatted = '';
-  if (items && items.length > 0) {
-    itemsFormatted = items
+  if (effectiveItems.length > 0) {
+    itemsFormatted = effectiveItems
       .map((it: any, idx: number) => {
         const desc = it.description || it.name || 'Jewellery Item';
         const purityStr = it.purity ? ` (${it.purity})` : '';
-        const pcs = Number(it.pcs || 1);
+        const huidStr = it.huid ? ` [HUID: ${it.huid}]` : '';
+        const pcs = Number(it.pcs ?? 1);
         const gross = Number(it.gross_wt ?? it.gross_weight ?? 0).toFixed(3);
+        const less = Number(it.less_wt ?? 0);
+        const lessStr = less > 0 ? ` | Less: ${less.toFixed(3)}g` : '';
         const net = Number(it.net_wt ?? it.net_weight ?? 0).toFixed(3);
         const rate = Number(it.rate ?? it.metal_rate ?? 0).toLocaleString('en-IN');
         const making = Number(it.making_charge ?? it.making_charge_total ?? 0).toLocaleString('en-IN');
+        const makingType = it.making_charge_type;
+        const makingRate = Number(it.making_charge_rate ?? 0);
+        const makingHint =
+          makingType === 'per_gram' && makingRate > 0
+            ? ` (Rs ${makingRate}/g)`
+            : makingType === 'percent' && makingRate > 0
+            ? ` (${makingRate}%)`
+            : '';
         const amt = Number(it.amount ?? it.total_price ?? 0).toLocaleString('en-IN');
-        return `${idx + 1}. *${desc}${purityStr}*\n   Pcs: ${pcs} | Gross: ${gross}g | Net: ${net}g @ Rs ${rate}/g\n   Making: Rs ${making} | Amount: Rs ${amt}`;
+        return `${idx + 1}. *${desc}${purityStr}*${huidStr}\n   Pcs: ${pcs} | Gross: ${gross}g${lessStr} | Net: ${net}g @ Rs ${rate}/g\n   Making: Rs ${making}${makingHint} | Amount: Rs ${amt}`;
       })
       .join('\n\n');
   } else if (receipt.first_item_name) {
@@ -82,6 +100,13 @@ export function formatBillShareText(
   } else {
     itemsFormatted = '*Jewellery Ornament Items*';
   }
+
+  const totalGrossWt = Number(receipt.total_gross_wt ?? 0);
+  const totalNetWt = Number(receipt.total_net_wt ?? 0);
+  const weightsLine =
+    totalGrossWt !== 0 || totalNetWt !== 0
+      ? `\n- Total Wt: Gross ${totalGrossWt.toFixed(3)}g | Net ${totalNetWt.toFixed(3)}g`
+      : '';
 
   const currentBillTotal = Number(
     receipt.current_bill_total ?? receipt.grand_total ?? 0
@@ -128,7 +153,7 @@ ITEMIZED DETAILS:
 
 ${itemsFormatted}
 -------------------------------------------
-BILL & KHATA SUMMARY:${discountLine}${gstLine}${roundLine}
+BILL & KHATA SUMMARY:${weightsLine}${discountLine}${gstLine}${roundLine}
 - Current Bill Total: Rs ${currentBillTotal.toLocaleString('en-IN')}
 - Old Dues: Rs ${oldDues.toLocaleString('en-IN')}
 - *Total (Bill + Old Dues): Rs ${combinedTotal.toLocaleString('en-IN')}*

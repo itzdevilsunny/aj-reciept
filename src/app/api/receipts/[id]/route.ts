@@ -458,14 +458,26 @@ export async function PUT(
         ]
       );
 
-      const updatedRes = await tx.query('SELECT * FROM receipts WHERE id = $1', [receiptId]);
-      return updatedRes.rows[0];
+      const updatedRes = await tx.query(
+        `SELECT r.*, c.customer_code as joined_customer_code, c.email as customer_email
+         FROM receipts r
+         LEFT JOIN customers c ON c.id = r.customer_id
+         WHERE r.id = $1`,
+        [receiptId]
+      );
+      const rawUpdated = updatedRes.rows[0];
+      return {
+        ...rawUpdated,
+        customer_code: rawUpdated.customer_code ?? rawUpdated.joined_customer_code ?? null,
+        items: processedItems,
+      };
     });
 
     return NextResponse.json({
       success: true,
       message: 'रसीद सफलतापूर्वक संशोधित की गई (Receipt updated successfully)',
       receipt: updated,
+      items: updated?.items || [],
     });
   } catch (err: any) {
     console.error('Error updating receipt:', err);

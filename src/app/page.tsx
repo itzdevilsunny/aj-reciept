@@ -575,7 +575,23 @@ export default function CashMemoBuilderPage() {
 
   const saveBillToDatabase = async () => {
     const finalName = customerName.trim() || 'Walk-in Cash Customer';
-    const validItems = items.filter((it) => it.description.trim().length > 0);
+    const validItems = items
+      .filter(
+        (it) =>
+          it.description.trim().length > 0 ||
+          it.gross_wt !== 0 ||
+          it.net_wt !== 0 ||
+          it.making_charge !== 0 ||
+          it.amount !== 0
+      )
+      .map((it) => ({
+        ...it,
+        description:
+          it.description.trim() ||
+          (it.purity && it.purity !== 'Service'
+            ? `${it.purity.split(' ')[0]} Jewellery`
+            : 'Jewellery Ornament'),
+      }));
     if (validItems.length === 0) {
       alert('कृपया कम से कम एक आभूषण विवरण दर्ज करें (Enter or tap a quick ornament item)');
       return null;
@@ -680,9 +696,10 @@ export default function CashMemoBuilderPage() {
     try {
       const saved = await ensureSyncedSave();
       if (!saved) return;
+      const shareItems = Array.isArray(saved.items) && saved.items.length > 0 ? saved.items : items;
       await shareBillOnWhatsApp({
         receipt: saved,
-        items: saved.items || items,
+        items: shareItems,
         shop,
         elementId: 'jewelleryMemo',
         overridePhone: customerPhone,
@@ -699,13 +716,15 @@ export default function CashMemoBuilderPage() {
     setSaving(true);
     try {
       const saved = await ensureSyncedSave();
+      if (!saved) return;
       const emailToUse =
         customerEmail.trim() ||
         prompt('ग्राहक का ईमेल पता दर्ज करें (Enter customer email):', '') ||
         '';
+      const shareItems = Array.isArray(saved.items) && saved.items.length > 0 ? saved.items : items;
       await shareBillViaEmail({
         receipt: saved,
-        items: saved.items || items,
+        items: shareItems,
         shop,
         elementId: 'jewelleryMemo',
         recipientEmail: emailToUse,
