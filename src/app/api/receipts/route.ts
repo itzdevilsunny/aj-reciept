@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     customer_phone,
     customer_email,
     customer_address,
-    memo_type = 'CREDIT MEMO',
+    memo_type = 'CASH MEMO',
     receipt_number: requestedReceiptNumber,
     issued_date,
     issued_time,
@@ -108,8 +108,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'कम से कम एक आभूषण जोड़ें (At least one item is required).' }, { status: 400 });
   }
 
-  const validMemoTypes = ['ROUGH ESTIMATE', 'CREDIT MEMO', 'CASH MEMO'];
-  const effectiveMemoType = validMemoTypes.includes(memo_type) ? memo_type : 'CREDIT MEMO';
+  const effectiveMemoType = 'CASH MEMO';
 
   // Validate 8-column line items (allow negative gross_wt for old gold deductions/returns!)
   for (let i = 0; i < items.length; i++) {
@@ -511,16 +510,8 @@ export async function POST(request: Request) {
       }
 
       // 9. Atomically update Customer running_due_balance, khata_balance & last_deposit_date
-      // Only update khata balance for non-estimate memos OR whenever finalDues changed / payment received
-      const nextCustomerBalance =
-        effectiveMemoType === 'ROUGH ESTIMATE' && numAmountReceived === 0 && !manual_dues_override
-          ? customerPrevDue
-          : finalDues;
-
-      const nextTotalPurchases =
-        effectiveMemoType === 'ROUGH ESTIMATE'
-          ? customerPrevPurchases
-          : customerPrevPurchases + currentBillTotal;
+      const nextCustomerBalance = finalDues;
+      const nextTotalPurchases = customerPrevPurchases + currentBillTotal;
 
       await tx.query(
         `UPDATE customers

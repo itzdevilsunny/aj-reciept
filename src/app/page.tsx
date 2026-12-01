@@ -55,8 +55,8 @@ export default function CashMemoBuilderPage() {
   const [shop, setShop] = useState<any>(null);
   const [rates, setRates] = useState<any>(null);
 
-  // Memo Header & Meta
-  const [memoType, setMemoType] = useState<MemoType>('CREDIT MEMO');
+  // Memo Header & Meta (Single Final CASH MEMO)
+  const memoType: MemoType = 'CASH MEMO';
   const [billNumber, setBillNumber] = useState('');
   const [billDate, setBillDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [billTime, setBillTime] = useState(() => formatTimeHHMMSS(new Date()));
@@ -566,29 +566,16 @@ export default function CashMemoBuilderPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* LEFT COLUMN */}
         <div className="xl:col-span-6 space-y-4 no-print">
-          {/* 1. Document Type, Date, Time & Sr. No. */}
+          {/* 1. Date, Time & Sr. No. */}
           <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container-low pb-2">
               <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[18px] text-secondary">receipt_long</span>
-                मेमो प्रकार व विवरण (Memo Header)
+                मेमो विवरण (Memo Header)
               </span>
-              <div className="flex rounded-lg bg-surface-container p-0.5 gap-0.5">
-                {(['ROUGH ESTIMATE', 'CREDIT MEMO', 'CASH MEMO'] as MemoType[]).map((mt) => (
-                  <button
-                    key={mt}
-                    type="button"
-                    onClick={() => setMemoType(mt)}
-                    className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all ${
-                      memoType === mt
-                        ? 'bg-secondary text-on-secondary shadow-sm'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {mt}
-                  </button>
-                ))}
-              </div>
+              <span className="px-2.5 py-0.5 rounded-md bg-secondary text-on-secondary text-[10px] font-bold tracking-wider">
+                CASH MEMO
+              </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">

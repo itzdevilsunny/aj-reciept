@@ -182,7 +182,7 @@ export async function PUT(
 
   const existingReceipt = existingRes.rows[0];
   const receiptId = existingReceipt.id;
-  const effectiveMemoType = memo_type || existingReceipt.memo_type || 'CREDIT MEMO';
+  const effectiveMemoType = 'CASH MEMO';
 
   try {
     const updated = await transaction(async (tx) => {

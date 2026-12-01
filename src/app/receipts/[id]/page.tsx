@@ -103,7 +103,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
     if (!data?.receipt) return;
     const r = data.receipt;
     setEditForm({
-      memo_type: (r.memo_type || 'CREDIT MEMO') as MemoType,
+      memo_type: 'CASH MEMO' as MemoType,
       customer_name: r.customer_name || '',
       customer_phone: r.customer_phone || '',
       customer_address: r.customer_address || '',
@@ -414,19 +414,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-outline mb-1">Memo Type</label>
-                  <select
-                    value={editForm.memo_type}
-                    onChange={(e) => setEditForm({ ...editForm, memo_type: e.target.value })}
-                    className="w-full px-2.5 py-2 bg-surface-container-low rounded-lg text-xs font-bold text-on-surface"
-                  >
-                    <option value="ROUGH ESTIMATE">ROUGH ESTIMATE</option>
-                    <option value="CREDIT MEMO">CREDIT MEMO</option>
-                    <option value="CASH MEMO">CASH MEMO</option>
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-outline mb-1">Customer Name *</label>
                   <input

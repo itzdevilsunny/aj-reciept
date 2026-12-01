@@ -25,7 +25,7 @@ export default function JewelleryMemoVoucher({
     shop?.hallmark_note ||
     '750.18K, 916.22K • Govt BIS Hallmark & HUID Accredited Retailer • Gold, Silver & Gemstones';
 
-  const memoType = receipt?.memo_type || 'CREDIT MEMO';
+  const memoType = receipt?.memo_type || 'CASH MEMO';
   const receiptNumber = receipt?.receipt_number || '1';
   const dateDisplay = receipt?.issued_date
     ? formatDateDDMMYYYY(receipt.issued_date)
