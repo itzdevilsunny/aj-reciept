@@ -82,8 +82,8 @@ export default function CashMemoBuilderPage() {
   // Memo Header & Meta (Single Final CASH MEMO)
   const memoType: MemoType = 'CASH MEMO';
   const [billNumber, setBillNumber] = useState('');
-  const [billDate, setBillDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [billTime, setBillTime] = useState(() => formatTimeHHMMSS(new Date()));
+  const [billDate, setBillDate] = useState<string>('');
+  const [billTime, setBillTime] = useState<string>('');
   const [showMoreHeader, setShowMoreHeader] = useState(false);
 
   // Customer & Khata Search / Selection (Zero dummy defaults)
@@ -197,9 +197,11 @@ export default function CashMemoBuilderPage() {
       .catch((err) => console.error(err));
   }, []);
 
-  // Live clock tick until receipt is saved
+  // Populate initial date/time on client mount (avoids SSR/client clock hydration mismatch) and tick until saved
   useEffect(() => {
+    setBillDate((prev) => prev || new Date().toISOString().split('T')[0]);
     if (lastSaved) return;
+    setBillTime(formatTimeHHMMSS(new Date()));
     const timer = setInterval(() => {
       setBillTime(formatTimeHHMMSS(new Date()));
     }, 1000);

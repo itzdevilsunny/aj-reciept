@@ -101,9 +101,9 @@ export async function POST(request: Request) {
 
       await tx.query(
         `UPDATE customers
-         SET running_due_balance = $1, khata_balance = $1, last_deposit_date = $2, updated_at = $3
-         WHERE id = $4`,
-        [newBalance, paidDate, nowIso, customer_id]
+         SET running_due_balance = $1, khata_balance = $2, last_deposit_date = $3, updated_at = $4
+         WHERE id = $5`,
+        [newBalance, newBalance, paidDate, nowIso, customer_id]
       );
 
       await tx.query(
@@ -132,9 +132,9 @@ export async function POST(request: Request) {
           const recPaid = Number(recRes.rows[0].paid) + numAmount;
           const status = recDue === 0 ? 'PAID' : 'PARTIAL';
           await tx.query(
-            `UPDATE receipts SET due_balance = $1, final_dues = $1, paid_amount = $2, amount_received = $2,
-             last_deposit_date = $3, payment_status = $4 WHERE id = $5`,
-            [recDue, recPaid, paidDate, status, receipt_id]
+            `UPDATE receipts SET due_balance = $1, final_dues = $2, paid_amount = $3, amount_received = $4,
+             last_deposit_date = $5, payment_status = $6 WHERE id = $7`,
+            [recDue, recDue, recPaid, recPaid, paidDate, status, receipt_id]
           );
         }
       } else {
@@ -153,9 +153,9 @@ export async function POST(request: Request) {
           const nextStatus = nextDue === 0 ? 'PAID' : 'PARTIAL';
 
           await tx.query(
-            `UPDATE receipts SET due_balance = $1, final_dues = $1, paid_amount = $2, amount_received = $2,
-             last_deposit_date = $3, payment_status = $4 WHERE id = $5`,
-            [nextDue, nextPaid, paidDate, nextStatus, rec.id]
+            `UPDATE receipts SET due_balance = $1, final_dues = $2, paid_amount = $3, amount_received = $4,
+             last_deposit_date = $5, payment_status = $6 WHERE id = $7`,
+            [nextDue, nextDue, nextPaid, nextPaid, paidDate, nextStatus, rec.id]
           );
           remaining -= toDeduct;
         }

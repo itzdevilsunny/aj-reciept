@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { query, transaction } from '@/lib/db';
+import { query, transaction, getDatabaseType } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
 import { amountInWordsIndian, computeAutoRoundOff } from '@/lib/number-to-words';
@@ -89,11 +89,11 @@ export async function DELETE(
 
   try {
     await transaction(async (tx) => {
-      await tx.query('DELETE FROM receipt_items WHERE receipt_id = $1', [rec.id]);
-      await tx.query('DELETE FROM receipt_adjustments WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM customer_ledger WHERE receipt_id = $1', [rec.id]);
       await tx.query('DELETE FROM dues_payments WHERE receipt_id = $1', [rec.id]);
       await tx.query('DELETE FROM payments WHERE receipt_id = $1', [rec.id]);
-      await tx.query('DELETE FROM customer_ledger WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM receipt_adjustments WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM receipt_items WHERE receipt_id = $1', [rec.id]);
       await tx.query('DELETE FROM receipts WHERE id = $1', [rec.id]);
 
       // Restore customer's running balance to latest remaining receipt or old_dues
@@ -110,8 +110,8 @@ export async function DELETE(
         latestRec.rows.length > 0 ? latestRec.rows[0].last_deposit_date : null;
 
       await tx.query(
-        `UPDATE customers SET running_due_balance = $1, khata_balance = $1, last_deposit_date = $2 WHERE id = $3`,
-        [restoredDue, restoredLdt, rec.customer_id]
+        `UPDATE customers SET running_due_balance = $1, khata_balance = $2, last_deposit_date = $3 WHERE id = $4`,
+        [restoredDue, restoredDue, restoredLdt, rec.customer_id]
       );
     });
 
@@ -217,12 +217,12 @@ export async function PUT(
         const makingRate = Number(item.making_charge_rate ?? item.making_charge ?? 0);
         const metalVal = Number((netWt * rate).toFixed(2));
         const makingCharge =
-          item.making_charge !== undefined && item.making_charge !== null
-            ? Number(item.making_charge)
-            : makingType === 'per_gram'
+          makingType === 'per_gram' && makingRate > 0
             ? Number((Math.abs(netWt) * makingRate).toFixed(2))
-            : makingType === 'percent'
+            : makingType === 'percent' && makingRate > 0
             ? Number((Math.abs(metalVal) * (makingRate / 100)).toFixed(2))
+            : item.making_charge !== undefined && item.making_charge !== null
+            ? Number(item.making_charge)
             : Number(makingRate.toFixed(2));
 
         const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
@@ -297,6 +297,9 @@ export async function PUT(
       else if (numPaid > 0) paymentStatus = 'PARTIAL';
       else paymentStatus = 'DUE';
 
+      const isPg = getDatabaseType() === 'postgres';
+      const toDbBool = (v: boolean) => (isPg ? Boolean(v) : v ? 1 : 0);
+
       await tx.query(
         `UPDATE receipts
          SET memo_type = $1,
@@ -309,26 +312,26 @@ export async function PUT(
              metal_value = $8,
              making_charges = $9,
              discount = $10,
-             discount_amount = $10,
-             round_off = $11,
-             taxable_amount = $12,
-             apply_gst = $13,
-             gst_amount = $14,
-             current_bill_total = $15,
-             grand_total = $15,
-             old_dues = $16,
-             combined_total = $17,
-             paid_amount = $18,
-             amount_received = $18,
-             last_deposit_date = $19,
-             due_balance = $20,
-             final_dues = $20,
-             manual_dues_override = $21,
-             amount_in_words = $22,
-             payment_mode = $23,
-             payment_status = $24,
-             notes = $25
-         WHERE id = $26`,
+             discount_amount = $11,
+             round_off = $12,
+             taxable_amount = $13,
+             apply_gst = $14,
+             gst_amount = $15,
+             current_bill_total = $16,
+             grand_total = $17,
+             old_dues = $18,
+             combined_total = $19,
+             paid_amount = $20,
+             amount_received = $21,
+             last_deposit_date = $22,
+             due_balance = $23,
+             final_dues = $24,
+             manual_dues_override = $25,
+             amount_in_words = $26,
+             payment_mode = $27,
+             payment_status = $28,
+             notes = $29
+         WHERE id = $30`,
         [
           effectiveMemoType,
           customer_name.trim(),
@@ -340,17 +343,21 @@ export async function PUT(
           Math.round(totalMetalValue),
           Math.round(totalMakingCharges),
           numDiscount,
+          numDiscount,
           roundOff,
           afterDiscount,
-          apply_gst ? 1 : 0,
+          toDbBool(Boolean(apply_gst)),
           gstAmount,
+          currentBillTotal,
           currentBillTotal,
           effectiveOldDues,
           combinedTotal,
           numPaid,
+          numPaid,
           newLdt,
           finalDues,
-          manual_dues_override ? 1 : 0,
+          finalDues,
+          toDbBool(Boolean(manual_dues_override)),
           amountInWords,
           payment_mode,
           paymentStatus,
@@ -399,25 +406,27 @@ export async function PUT(
             it.making_charge,
             it.amount,
             it.amount,
-            it.manual_amount_override ? 1 : 0,
+            toDbBool(Boolean(it.manual_amount_override)),
           ]
         );
       }
 
+      await tx.query('DELETE FROM customer_ledger WHERE receipt_id = $1', [receiptId]);
       await tx.query('DELETE FROM dues_payments WHERE receipt_id = $1', [receiptId]);
       await tx.query('DELETE FROM payments WHERE receipt_id = $1', [receiptId]);
+      let updatedPayId: string | null = null;
       if (numPaid > 0) {
-        const payId = crypto.randomUUID();
+        updatedPayId = crypto.randomUUID();
         const nowIso = new Date().toISOString();
         await tx.query(
           `INSERT INTO dues_payments (id, receipt_id, customer_id, amount_paid, payment_mode, paid_date, note, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [payId, receiptId, existingReceipt.customer_id, numPaid, payment_mode, effectiveDate, `Memo #${existingReceipt.receipt_number} (Updated)`, nowIso]
+          [updatedPayId, receiptId, existingReceipt.customer_id, numPaid, payment_mode, effectiveDate, `Memo #${existingReceipt.receipt_number} (Updated)`, nowIso]
         );
         await tx.query(
           `INSERT INTO payments (id, receipt_id, customer_id, amount, payment_mode, reference_note, payment_type, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [payId, receiptId, existingReceipt.customer_id, numPaid, payment_mode, `Memo #${existingReceipt.receipt_number} (Updated)`, 'BILL_PAYMENT', nowIso]
+          [updatedPayId, receiptId, existingReceipt.customer_id, numPaid, payment_mode, `Memo #${existingReceipt.receipt_number} (Updated)`, 'BILL_PAYMENT', nowIso]
         );
       }
 
@@ -425,11 +434,28 @@ export async function PUT(
       await tx.query(
         `UPDATE customers
          SET running_due_balance = $1,
-             khata_balance = $1,
-             last_deposit_date = COALESCE($2, last_deposit_date),
-             updated_at = $3
-         WHERE id = $4`,
-        [finalDues, newLdt, new Date().toISOString(), existingReceipt.customer_id]
+             khata_balance = $2,
+             last_deposit_date = COALESCE($3, last_deposit_date),
+             updated_at = $4
+         WHERE id = $5`,
+        [finalDues, finalDues, newLdt, new Date().toISOString(), existingReceipt.customer_id]
+      );
+
+      // Record updated ledger audit entry
+      await tx.query(
+        `INSERT INTO customer_ledger (id, customer_id, receipt_id, payment_id, entry_type, amount, balance_after, description, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          crypto.randomUUID(),
+          existingReceipt.customer_id,
+          receiptId,
+          updatedPayId,
+          finalDues > 0 ? 'DEBIT' : 'CREDIT',
+          Math.abs(currentBillTotal),
+          finalDues,
+          `${effectiveMemoType} #${existingReceipt.receipt_number} (Updated: Bill ₹${currentBillTotal}, Paid ₹${numPaid})`,
+          new Date().toISOString(),
+        ]
       );
 
       const updatedRes = await tx.query('SELECT * FROM receipts WHERE id = $1', [receiptId]);

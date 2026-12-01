@@ -30,8 +30,8 @@ export default function JewelleryMemoVoucher({
     ? formatDateDDMMYYYY(receipt.issued_date)
     : receipt?.created_at
     ? formatDateDDMMYYYY(receipt.created_at)
-    : formatDateDDMMYYYY(new Date());
-  const timeDisplay = receipt?.issued_time || '12:00:00';
+    : '--/--/----';
+  const timeDisplay = receipt?.issued_time || '--:--:--';
 
   const customerName = receipt?.customer_name?.trim() || 'Walk-in Cash Customer';
   const customerCode = receipt?.customer_code ? ` [${receipt.customer_code}]` : '';
@@ -180,11 +180,11 @@ export default function JewelleryMemoVoucher({
           <div className="col-span-5 sm:col-span-4 p-2 bg-[#fcfaf5] space-y-0.5 flex flex-col justify-center">
             <div className="flex justify-between gap-2">
               <span className="font-semibold text-red-900/80">Date :</span>
-              <span className="font-mono font-semibold text-slate-900">{dateDisplay}</span>
+              <span suppressHydrationWarning className="font-mono font-semibold text-slate-900">{dateDisplay}</span>
             </div>
             <div className="flex justify-between gap-2">
               <span className="font-semibold text-red-900/80">Time :</span>
-              <span className="font-mono text-slate-800">{timeDisplay}</span>
+              <span suppressHydrationWarning className="font-mono text-slate-800">{timeDisplay}</span>
             </div>
             <div className="flex justify-between gap-2">
               <span className="font-semibold text-red-900/80">Sr.No. :</span>

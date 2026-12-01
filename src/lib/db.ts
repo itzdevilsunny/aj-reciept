@@ -112,28 +112,30 @@ export async function query<T = any>(text: string, params: any[] = []): Promise<
 
 export async function transaction<T>(callback: (client: TransactionClient) => Promise<T>): Promise<T> {
   if (isPostgres && pgPool) {
+    let client: any;
     try {
-      const client = await pgPool.connect();
-      try {
-        await client.query('BEGIN');
-        const txClient: TransactionClient = {
-          query: async (sql: string, params?: any[]) => {
-            const res = await client.query(sql, params);
-            return { rows: res.rows, rowCount: res.rowCount ?? res.rows.length };
-          }
-        };
-        const result = await callback(txClient);
-        await client.query('COMMIT');
-        return result;
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
+      client = await pgPool.connect();
     } catch (poolErr: any) {
       console.warn('[Database] PostgreSQL transaction failed to connect, falling back to SQLite transaction:', poolErr.message);
       return runSqliteTransaction(callback);
+    }
+
+    try {
+      await client.query('BEGIN');
+      const txClient: TransactionClient = {
+        query: async (sql: string, params?: any[]) => {
+          const res = await client.query(sql, params);
+          return { rows: res.rows, rowCount: res.rowCount ?? res.rows.length };
+        }
+      };
+      const result = await callback(txClient);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
   } else {
     return runSqliteTransaction(callback);

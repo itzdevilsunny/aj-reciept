@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { query, transaction } from '@/lib/db';
+import { query, transaction, getDatabaseType } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
 import {
@@ -291,12 +291,12 @@ export async function POST(request: Request) {
         const makingRate = Number(item.making_charge_rate ?? item.making_charge ?? 0);
         const metalVal = Number((netWt * rate).toFixed(2));
         const makingCharge =
-          item.making_charge !== undefined && item.making_charge !== null
-            ? Number(item.making_charge)
-            : makingType === 'per_gram'
+          makingType === 'per_gram' && makingRate > 0
             ? Number((Math.abs(netWt) * makingRate).toFixed(2))
-            : makingType === 'percent'
+            : makingType === 'percent' && makingRate > 0
             ? Number((Math.abs(metalVal) * (makingRate / 100)).toFixed(2))
+            : item.making_charge !== undefined && item.making_charge !== null
+            ? Number(item.making_charge)
             : Number(makingRate.toFixed(2));
 
         const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
@@ -374,6 +374,9 @@ export async function POST(request: Request) {
       }
 
       // 6. Insert Receipt
+      const isPg = getDatabaseType() === 'postgres';
+      const toDbBool = (v: boolean) => (isPg ? Boolean(v) : v ? 1 : 0);
+
       await tx.query(
         `INSERT INTO receipts (
           id, shop_id, receipt_number, public_token, memo_type, issued_date, issued_time,
@@ -418,7 +421,7 @@ export async function POST(request: Request) {
           numDiscount,
           roundOff,
           afterDiscount,
-          apply_gst ? 1 : 0,
+          toDbBool(Boolean(apply_gst)),
           gstAmount,
           currentBillTotal,
           currentBillTotal,
@@ -429,7 +432,7 @@ export async function POST(request: Request) {
           newLdt,
           finalDues,
           finalDues,
-          manual_dues_override ? 1 : 0,
+          toDbBool(Boolean(manual_dues_override)),
           amountInWords,
           payment_mode,
           paymentStatus,
@@ -478,7 +481,7 @@ export async function POST(request: Request) {
             it.making_charge,
             it.amount,
             it.amount,
-            it.manual_amount_override ? 1 : 0,
+            toDbBool(Boolean(it.manual_amount_override)),
           ]
         );
       }
@@ -525,13 +528,13 @@ export async function POST(request: Request) {
       await tx.query(
         `UPDATE customers
          SET running_due_balance = $1,
-             khata_balance = $1,
-             last_deposit_date = $2,
-             total_purchases = $3,
+             khata_balance = $2,
+             last_deposit_date = $3,
+             total_purchases = $4,
              is_regular = 1,
-             updated_at = $4
-         WHERE id = $5`,
-        [nextCustomerBalance, newLdt, nextTotalPurchases, nowIso, effectiveCustomerId]
+             updated_at = $5
+         WHERE id = $6`,
+        [nextCustomerBalance, nextCustomerBalance, newLdt, nextTotalPurchases, nowIso, effectiveCustomerId]
       );
 
       // Ledger entry for auditability

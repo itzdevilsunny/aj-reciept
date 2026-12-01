@@ -136,7 +136,10 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         net_wt: Number(it.net_wt ?? it.net_weight ?? 0),
         rate: Number(it.rate ?? it.metal_rate ?? 0),
         making_charge_type: it.making_charge_type || 'flat',
-        making_charge_rate: Number(it.making_charge_rate ?? it.making_charge ?? 0),
+        making_charge_rate:
+          (it.making_charge_type || 'flat') === 'flat'
+            ? Number(it.making_charge || it.making_charge_total || it.making_charge_rate || 0)
+            : Number(it.making_charge_rate ?? 0),
         making_charge: Number(it.making_charge ?? it.making_charge_total ?? 0),
         amount: Number(it.amount ?? it.total_price ?? 0),
         manual_amount_override: Boolean(it.manual_amount_override),
