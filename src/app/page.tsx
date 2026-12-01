@@ -130,7 +130,23 @@ export default function CashMemoBuilderPage() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<any>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<string>('');
-  const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
+  const [printSize, setPrintSize] = useState<'A4' | 'A5' | '80mm'>('A4');
+
+  useEffect(() => {
+    try {
+      const savedSize = localStorage.getItem('aj_print_size');
+      if (savedSize === 'A4' || savedSize === 'A5' || savedSize === '80mm') {
+        setPrintSize(savedSize);
+      }
+    } catch {}
+  }, []);
+
+  const handleSelectPrintSize = (sz: 'A4' | 'A5' | '80mm') => {
+    setPrintSize(sz);
+    try {
+      localStorage.setItem('aj_print_size', sz);
+    } catch {}
+  };
 
   const getRateForPurity = useCallback(
     (purity: string, currentRates: any = rates): number => {
@@ -1261,66 +1277,90 @@ export default function CashMemoBuilderPage() {
                     </div>
                   )}
 
-                  {/* Optional Advanced Row Controls: Less Wt, Net Wt, HUID, Old Gold Touch % */}
+                  {/* Optional Advanced Row Controls: Less Wt, Net Wt, HUID, Old Gold Touch %, Bhar/mg Helper */}
                   {item.show_advanced && (
-                    <div className="pt-2 border-t border-surface-container grid grid-cols-12 gap-1.5 items-end">
-                      <div className="col-span-3">
-                        <label className="block text-[9px] text-outline mb-0.5">Less Wt (g)</label>
-                        <input
-                          type="number"
-                          step="0.001"
-                          value={item.less_wt === 0 ? '' : item.less_wt}
-                          onChange={(e) =>
-                            updateItem(idx, {
-                              less_wt: e.target.value === '' ? 0 : Number(e.target.value),
-                            })
-                          }
-                          placeholder="0.000"
-                          className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
-                        />
-                      </div>
-                      <div className="col-span-3">
-                        <label className="block text-[9px] text-outline mb-0.5">Net Wt (g)</label>
-                        <input
-                          type="number"
-                          step="0.001"
-                          value={item.net_wt}
-                          onChange={(e) =>
-                            updateItem(idx, { net_wt: Number(e.target.value) })
-                          }
-                          className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
-                        />
-                      </div>
-                      <div className="col-span-3">
-                        <label className="block text-[9px] text-outline mb-0.5">HUID</label>
-                        <input
-                          type="text"
-                          value={item.huid}
-                          onChange={(e) => updateItem(idx, { huid: e.target.value })}
-                          placeholder="HUID"
-                          className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
-                        />
-                      </div>
-                      <div className="col-span-3">
-                        <div className="flex items-center justify-between mb-0.5">
-                          <label className="text-[9px] text-error font-bold">Touch %</label>
-                          <button
-                            type="button"
-                            onClick={() => applyOldGoldTouch(idx, Number(item.touch_percent || 80))}
-                            className="text-[9px] font-bold text-error underline"
-                          >
-                            Apply (-)
-                          </button>
+                    <div className="pt-2 border-t border-surface-container space-y-2">
+                      <div className="grid grid-cols-12 gap-1.5 items-end">
+                        <div className="col-span-3">
+                          <label className="block text-[9px] text-outline mb-0.5">Less Wt (g)</label>
+                          <input
+                            type="number"
+                            step="0.001"
+                            value={item.less_wt === 0 ? '' : item.less_wt}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) =>
+                              updateItem(idx, {
+                                less_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                              })
+                            }
+                            placeholder="0.000"
+                            className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                          />
                         </div>
-                        <input
-                          type="number"
-                          value={item.touch_percent || ''}
-                          onChange={(e) =>
-                            updateItem(idx, { touch_percent: Number(e.target.value) })
-                          }
-                          placeholder="80%"
-                          className="w-full px-1.5 py-1 bg-error-container/10 border border-error/30 rounded text-xs font-mono text-error"
-                        />
+                        <div className="col-span-3">
+                          <label className="block text-[9px] text-outline mb-0.5">Net Wt (g)</label>
+                          <input
+                            type="number"
+                            step="0.001"
+                            value={item.net_wt}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) =>
+                              updateItem(idx, { net_wt: Number(e.target.value) })
+                            }
+                            className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
+                          />
+                        </div>
+                        <div className="col-span-3">
+                          <label className="block text-[9px] text-outline mb-0.5">HUID</label>
+                          <input
+                            type="text"
+                            value={item.huid}
+                            onChange={(e) => updateItem(idx, { huid: e.target.value })}
+                            placeholder="HUID"
+                            className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                          />
+                        </div>
+                        <div className="col-span-3">
+                          <div className="flex items-center justify-between mb-0.5">
+                            <label className="text-[9px] text-error font-bold">Touch %</label>
+                            <button
+                              type="button"
+                              onClick={() => applyOldGoldTouch(idx, Number(item.touch_percent || 80))}
+                              className="text-[9px] font-bold text-error underline"
+                            >
+                              Apply (-)
+                            </button>
+                          </div>
+                          <input
+                            type="number"
+                            value={item.touch_percent || ''}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) =>
+                              updateItem(idx, { touch_percent: Number(e.target.value) })
+                            }
+                            placeholder="80%"
+                            className="w-full px-1.5 py-1 bg-error-container/10 border border-error/30 rounded text-xs font-mono text-error"
+                          />
+                        </div>
+                      </div>
+                      {/* Tola / Bhar & Milligram Quick Weight Helper */}
+                      <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
+                        <span className="text-outline font-semibold mr-0.5">Quick Wt:</span>
+                        {[
+                          { label: '1 Bhar (11.664g)', g: 11.664 },
+                          { label: '½ Bhar (5.832g)', g: 5.832 },
+                          { label: '¼ Bhar (2.916g)', g: 2.916 },
+                          { label: '+500mg', g: Number((Math.abs(item.gross_wt) + 0.5).toFixed(3)) },
+                        ].map((w) => (
+                          <button
+                            key={w.label}
+                            type="button"
+                            onClick={() => updateItem(idx, { gross_wt: w.g })}
+                            className="px-1.5 py-0.5 rounded bg-surface-container hover:bg-secondary/15 text-on-surface font-mono font-semibold"
+                          >
+                            {w.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -1387,53 +1427,72 @@ export default function CashMemoBuilderPage() {
             </div>
 
             {showExtraAdjustments && (
-              <div className="p-2.5 rounded-lg bg-surface-container-low grid grid-cols-12 gap-2">
-                <div className="col-span-4">
-                  <label className="block text-[10px] text-outline mb-0.5">GST 3%</label>
-                  <button
-                    type="button"
-                    onClick={() => setApplyGst(!applyGst)}
-                    className={`w-full py-1 rounded text-xs font-bold ${
-                      applyGst
-                        ? 'bg-secondary text-on-secondary'
-                        : 'bg-surface-container text-on-surface-variant'
-                    }`}
-                  >
-                    {applyGst ? 'ON (+3%)' : 'OFF (0%)'}
-                  </button>
-                </div>
-                <div className="col-span-4">
-                  <div className="flex justify-between mb-0.5">
-                    <label className="text-[10px] text-outline">R.Off</label>
+              <div className="p-2.5 rounded-lg bg-surface-container-low space-y-2">
+                <div className="grid grid-cols-12 gap-2">
+                  <div className="col-span-4">
+                    <label className="block text-[10px] text-outline mb-0.5">GST 3%</label>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!manualRoundOff) setCustomRoundOff(autoRo.roundOff);
-                        setManualRoundOff(!manualRoundOff);
-                      }}
-                      className="text-[9px] text-secondary font-bold"
+                      onClick={() => setApplyGst(!applyGst)}
+                      className={`w-full py-1 rounded text-xs font-bold ${
+                        applyGst
+                          ? 'bg-secondary text-on-secondary'
+                          : 'bg-surface-container text-on-surface-variant'
+                      }`}
                     >
-                      {manualRoundOff ? 'Auto' : 'Edit'}
+                      {applyGst ? 'ON (+3%)' : 'OFF (0%)'}
                     </button>
                   </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    readOnly={!manualRoundOff}
-                    value={manualRoundOff ? customRoundOff : autoRo.roundOff}
-                    onChange={(e) => setCustomRoundOff(Number(e.target.value))}
-                    className="w-full px-2 py-1 bg-surface-container-lowest rounded text-xs font-mono"
-                  />
+                  <div className="col-span-4">
+                    <div className="flex justify-between mb-0.5">
+                      <label className="text-[10px] text-outline">R.Off</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!manualRoundOff) setCustomRoundOff(autoRo.roundOff);
+                          setManualRoundOff(!manualRoundOff);
+                        }}
+                        className="text-[9px] text-secondary font-bold"
+                      >
+                        {manualRoundOff ? 'Auto' : 'Edit'}
+                      </button>
+                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      readOnly={!manualRoundOff}
+                      value={manualRoundOff ? customRoundOff : autoRo.roundOff}
+                      onChange={(e) => setCustomRoundOff(Number(e.target.value))}
+                      className="w-full px-2 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                    />
+                  </div>
+                  <div className="col-span-4">
+                    <label className="block text-[10px] text-outline mb-0.5">Note</label>
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full px-2 py-1 bg-surface-container-lowest rounded text-xs"
+                    />
+                  </div>
                 </div>
-                <div className="col-span-4">
-                  <label className="block text-[10px] text-outline mb-0.5">Note</label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full px-2 py-1 bg-surface-container-lowest rounded text-xs"
-                  />
+                <div className="flex flex-wrap gap-1 text-[9.5px]">
+                  {[
+                    'Old Gold Adjusted',
+                    'Advance for Custom Order',
+                    'Delivery Pending',
+                    'BIS 916 Hallmark Verified',
+                  ].map((tmpl) => (
+                    <button
+                      key={tmpl}
+                      type="button"
+                      onClick={() => setNotes(notes ? `${notes} • ${tmpl}` : tmpl)}
+                      className="px-2 py-0.5 rounded-full bg-surface-container hover:bg-secondary/15 text-on-surface font-medium"
+                    >
+                      + {tmpl}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -1553,11 +1612,11 @@ export default function CashMemoBuilderPage() {
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] text-outline">पेपर साइज़:</span>
                 <div className="flex rounded-md bg-surface-container p-0.5 gap-0.5">
-                  {(['A4', 'A5'] as const).map((sz) => (
+                  {(['A4', 'A5', '80mm'] as const).map((sz) => (
                     <button
                       key={sz}
                       type="button"
-                      onClick={() => setPrintSize(sz)}
+                      onClick={() => handleSelectPrintSize(sz)}
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         printSize === sz
                           ? 'bg-secondary text-on-secondary shadow-sm'

@@ -188,4 +188,22 @@
   #customerVoucher.print-a5 table {
     font-size: 9px !important;
   }
+
+  /* 80mm POS Thermal Receipt Roll Mode */
+  #jewelleryMemo.print-80mm,
+  #customerVoucher.print-80mm {
+    max-width: 78mm !important;
+    width: 78mm !important;
+    font-size: 8.5px !important;
+  }
+
+  #jewelleryMemo.print-80mm h2,
+  #customerVoucher.print-80mm h2 {
+    font-size: 13px !important;
+  }
+
+  #jewelleryMemo.print-80mm table,
+  #customerVoucher.print-80mm table {
+    font-size: 7.5px !important;
+  }
 }

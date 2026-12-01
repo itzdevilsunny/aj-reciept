@@ -8,7 +8,7 @@ interface JewelleryMemoVoucherProps {
   shop?: any;
   receipt: any;
   items: any[];
-  printSize?: 'A4' | 'A5';
+  printSize?: 'A4' | 'A5' | '80mm';
 }
 
 export default function JewelleryMemoVoucher({
@@ -83,7 +83,7 @@ export default function JewelleryMemoVoucher({
       id={id}
       data-print-size={printSize}
       className={`bg-white text-slate-900 rounded-xl shadow-lg border border-slate-400 overflow-hidden print:shadow-none print:border-slate-700 print:rounded-none ${
-        printSize === 'A5' ? 'print-a5' : ''
+        printSize === 'A5' ? 'print-a5' : printSize === '80mm' ? 'print-80mm max-w-[340px] mx-auto' : ''
       }`}
     >
       {/* Top Gold Accent Bar */}

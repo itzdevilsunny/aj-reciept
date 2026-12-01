@@ -31,7 +31,23 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
   const [editForm, setEditForm] = useState<any>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
+  const [printSize, setPrintSize] = useState<'A4' | 'A5' | '80mm'>('A4');
+
+  useEffect(() => {
+    try {
+      const savedSize = localStorage.getItem('aj_print_size');
+      if (savedSize === 'A4' || savedSize === 'A5' || savedSize === '80mm') {
+        setPrintSize(savedSize);
+      }
+    } catch {}
+  }, []);
+
+  const handleSelectPrintSize = (sz: 'A4' | 'A5' | '80mm') => {
+    setPrintSize(sz);
+    try {
+      localStorage.setItem('aj_print_size', sz);
+    } catch {}
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -329,11 +345,11 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         </div>
         <div className="flex items-center gap-2">
           <div className="flex rounded-lg bg-surface-container p-0.5 gap-0.5">
-            {(['A4', 'A5'] as const).map((sz) => (
+            {(['A4', 'A5', '80mm'] as const).map((sz) => (
               <button
                 key={sz}
                 type="button"
-                onClick={() => setPrintSize(sz)}
+                onClick={() => handleSelectPrintSize(sz)}
                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                   printSize === sz
                     ? 'bg-secondary text-on-secondary shadow-sm'
