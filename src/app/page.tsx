@@ -296,7 +296,7 @@ export default function CashMemoBuilderPage() {
           }
         }
 
-        // Auto-sync net_wt when gross_wt or less_wt changes (handles negative return weights properly)
+        // Auto-sync net_wt when gross_wt or less_wt changes; if net_wt edited directly, sync less_wt when valid
         if ('gross_wt' in patch || 'less_wt' in patch) {
           const g = Number(next.gross_wt || 0);
           const l = Number(next.less_wt || 0);
@@ -304,6 +304,14 @@ export default function CashMemoBuilderPage() {
             g < 0
               ? Number((-(Math.max(0, Math.abs(g) - l))).toFixed(3))
               : Number((g - l).toFixed(3));
+        } else if ('net_wt' in patch) {
+          const g = Number(next.gross_wt || 0);
+          const n = Number(next.net_wt || 0);
+          if (Math.abs(g) > 0 && Math.abs(n) <= Math.abs(g) && (g >= 0 ? n >= 0 : n <= 0)) {
+            next.less_wt = Number((Math.abs(g) - Math.abs(n)).toFixed(3));
+          } else {
+            next.less_wt = 0;
+          }
         }
 
         // Re-enable auto-calculation if user edits any underlying math field
@@ -352,7 +360,7 @@ export default function CashMemoBuilderPage() {
   // Apply Old Gold Touch % helper on a row -> converts Gross Wt * (Touch% / 100) into negative Net Wt credit
   const applyOldGoldTouch = (idx: number, touchPct: number) => {
     const it = items[idx];
-    const absGross = Math.abs(Number(it.gross_wt || 0));
+    const absGross = Math.abs(Number(it.gross_wt || it.net_wt || 0));
     if (absGross <= 0) {
       alert('कृपया पहले Gross Wt दर्ज करें (Enter Gross Weight first)');
       return;
@@ -388,7 +396,7 @@ export default function CashMemoBuilderPage() {
         : getRateForPurity('22K (916)');
 
     // If last row has empty description, populate it instead of appending extra empty row
-    const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0);
+    const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0 && it.net_wt === 0);
     if (emptyIdx >= 0) {
       updateItem(emptyIdx, {
         description: preset.description,
@@ -444,7 +452,7 @@ export default function CashMemoBuilderPage() {
         : Number((computedBudgetGrams * rate * (mRate / 100)).toFixed(2));
     const amt = Number((computedBudgetGrams * rate + mCharge).toFixed(2));
 
-    const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0);
+    const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0 && it.net_wt === 0);
     const patch: Partial<BuilderItem> = {
       description: `${budgetPurity.split(' ')[0]} Jewellery`,
       purity: budgetPurity,
@@ -1167,10 +1175,10 @@ export default function CashMemoBuilderPage() {
                     </div>
                   </div>
 
-                  {/* Weight, Rate, Making (3 modes: ₹/g | Flat | %), Amount */}
-                  <div className="grid grid-cols-12 gap-1.5">
-                    <div className="col-span-3">
-                      <label className="block text-[10px] text-outline mb-0.5">Wt (g)</label>
+                  {/* Gross Wt, Net Wt, Rate, Making (3 modes: ₹/g | Flat | %), Amount */}
+                  <div className="grid grid-cols-6 sm:grid-cols-[1fr_1fr_1fr_1fr_1.25fr] gap-1.5">
+                    <div className="col-span-3 sm:col-span-1">
+                      <label className="block text-[10px] text-outline mb-0.5">Gross Wt</label>
                       <input
                         type="number"
                         step="0.001"
@@ -1182,10 +1190,31 @@ export default function CashMemoBuilderPage() {
                           })
                         }
                         placeholder="0.000"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-on-surface"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
                       />
                     </div>
-                    <div className="col-span-3">
+                    <div className="col-span-3 sm:col-span-1">
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="text-[10px] text-secondary font-semibold">Net Wt</label>
+                        {item.less_wt > 0 && (
+                          <span className="text-[8.5px] font-mono text-outline">-{item.less_wt}</span>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={item.net_wt === 0 ? '' : item.net_wt}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) =>
+                          updateItem(idx, {
+                            net_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="0.000"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[10px] text-outline mb-0.5">Rate ₹/g</label>
                       <input
                         type="number"
@@ -1201,7 +1230,7 @@ export default function CashMemoBuilderPage() {
                         className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
                       />
                     </div>
-                    <div className="col-span-3">
+                    <div className="col-span-2 sm:col-span-1">
                       <div className="flex items-center justify-between mb-0.5">
                         <label className="text-[10px] text-outline">Making</label>
                         <button
@@ -1241,11 +1270,18 @@ export default function CashMemoBuilderPage() {
                         className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
                       />
                     </div>
-                    <div className="col-span-3">
+                    <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[10px] text-outline mb-0.5">
                         Amount ₹
                         {item.manual_amount_override && (
-                          <span className="text-[9px] text-amber-700 font-bold ml-1">[M]</span>
+                          <button
+                            type="button"
+                            onClick={() => updateItem(idx, { manual_amount_override: false })}
+                            className="text-[9px] text-amber-700 font-bold ml-1 underline"
+                            title="ऑटो-गणना पर वापस लौटें (Reset to auto calculation)"
+                          >
+                            [M↺]
+                          </button>
                         )}
                       </label>
                       <input
@@ -1279,11 +1315,11 @@ export default function CashMemoBuilderPage() {
                     </div>
                   )}
 
-                  {/* Optional Advanced Row Controls: Less Wt, Net Wt, HUID, Old Gold Touch %, Bhar/mg Helper */}
+                  {/* Optional Advanced Row Controls: Less Wt, HUID, Old Gold Touch %, Bhar/mg Helper */}
                   {item.show_advanced && (
                     <div className="pt-2 border-t border-surface-container space-y-2">
                       <div className="grid grid-cols-12 gap-1.5 items-end">
-                        <div className="col-span-3">
+                        <div className="col-span-4">
                           <label className="block text-[9px] text-outline mb-0.5">Less Wt (g)</label>
                           <input
                             type="number"
@@ -1299,20 +1335,7 @@ export default function CashMemoBuilderPage() {
                             className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
                           />
                         </div>
-                        <div className="col-span-3">
-                          <label className="block text-[9px] text-outline mb-0.5">Net Wt (g)</label>
-                          <input
-                            type="number"
-                            step="0.001"
-                            value={item.net_wt}
-                            onFocus={(e) => e.target.select()}
-                            onChange={(e) =>
-                              updateItem(idx, { net_wt: Number(e.target.value) })
-                            }
-                            className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
-                          />
-                        </div>
-                        <div className="col-span-3">
+                        <div className="col-span-4">
                           <label className="block text-[9px] text-outline mb-0.5">HUID</label>
                           <input
                             type="text"
@@ -1322,7 +1345,7 @@ export default function CashMemoBuilderPage() {
                             className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
                           />
                         </div>
-                        <div className="col-span-3">
+                        <div className="col-span-4">
                           <div className="flex items-center justify-between mb-0.5">
                             <label className="text-[9px] text-error font-bold">Touch %</label>
                             <button
@@ -1352,7 +1375,7 @@ export default function CashMemoBuilderPage() {
                           { label: '1 Bhar (11.664g)', g: 11.664 },
                           { label: '½ Bhar (5.832g)', g: 5.832 },
                           { label: '¼ Bhar (2.916g)', g: 2.916 },
-                          { label: '+500mg', g: Number((Math.abs(item.gross_wt) + 0.5).toFixed(3)) },
+                          { label: '+500mg', g: Number((Math.abs(item.gross_wt || item.net_wt) + 0.5).toFixed(3)) },
                         ].map((w) => (
                           <button
                             key={w.label}

@@ -168,6 +168,14 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
             g < 0
               ? Number((-(Math.max(0, Math.abs(g) - l))).toFixed(3))
               : Number((g - l).toFixed(3));
+        } else if ('net_wt' in patch) {
+          const g = Number(next.gross_wt || 0);
+          const n = Number(next.net_wt || 0);
+          if (Math.abs(g) > 0 && Math.abs(n) <= Math.abs(g) && (g >= 0 ? n >= 0 : n <= 0)) {
+            next.less_wt = Number((Math.abs(g) - Math.abs(n)).toFixed(3));
+          } else {
+            next.less_wt = 0;
+          }
         }
         if (
           'gross_wt' in patch ||
