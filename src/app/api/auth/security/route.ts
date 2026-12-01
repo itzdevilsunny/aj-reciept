@@ -24,7 +24,7 @@ export async function GET() {
   const resendKey = process.env.RESEND_API_KEY?.trim();
 
   return NextResponse.json({
-    username: record?.username || process.env.ADMIN_USERNAME || 'admin',
+    username: record?.username || process.env.ADMIN_USERNAME || 'ananya',
     hasCustomPassword: Boolean(record?.password_hash),
     hasRecoveryPin: Boolean(record?.recovery_pin_hash),
     recoveryEmail: record?.recovery_email || '',

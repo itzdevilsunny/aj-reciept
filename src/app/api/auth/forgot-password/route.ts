@@ -5,8 +5,8 @@ import {
   getAdminCredentialRecord,
   getEffectiveRecoveryEmail,
   hashOtp,
+  isAdminUsernameMatch,
   maskEmail,
-  safeStringEquals,
   upsertPrimaryAdminCredentials,
 } from '@/lib/auth';
 
@@ -17,9 +17,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const username = String(body?.username || '').trim();
     const record = await getAdminCredentialRecord();
-    const expectedUsername = (record?.username || process.env.ADMIN_USERNAME || 'admin').trim();
+    const { matched } = isAdminUsernameMatch(username, record);
 
-    if (!username || !safeStringEquals(username.toLowerCase(), expectedUsername.toLowerCase())) {
+    if (!matched) {
       return NextResponse.json(
         { error: 'अमान्य एडमिन आईडी (Admin username does not match).' },
         { status: 400 }

@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { query } from './db';
 import { initializeDatabase } from './init-db';
 
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'ananya';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'ananya@2026';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'ananya-jewellers-secret-key-2026-patna-naubatpur';
 
@@ -100,13 +100,34 @@ export function getEffectiveRecoveryEmail(record?: AdminCredentialRecord | null)
 }
 
 /**
+ * Checks if inputUsername matches configured admin ID ('ananya' or ADMIN_USERNAME env / DB record)
+ */
+export function isAdminUsernameMatch(
+  inputUsername?: string,
+  record?: AdminCredentialRecord | null
+): { matched: boolean; resolvedUsername: string } {
+  const clean = (inputUsername || '').trim().toLowerCase();
+  const configured = (record?.username || process.env.ADMIN_USERNAME || 'ananya').trim();
+  if (!clean) return { matched: false, resolvedUsername: configured };
+
+  if (safeStringEquals(clean, configured.toLowerCase())) {
+    return { matched: true, resolvedUsername: configured };
+  }
+  // Allow 'ananya' cleanly even if remote deployment env still holds legacy ADMIN_USERNAME="admin"
+  if (!record?.username && safeStringEquals(clean, 'ananya')) {
+    return { matched: true, resolvedUsername: 'ananya' };
+  }
+  return { matched: false, resolvedUsername: configured };
+}
+
+/**
  * Synchronous env-only fallback credential check
  */
 export function verifyAdminCredentials(username?: string, password?: string): boolean {
   if (!username || !password) return false;
-  const uMatches = safeStringEquals(username.trim().toLowerCase(), ADMIN_USERNAME.toLowerCase());
+  const { matched } = isAdminUsernameMatch(username, null);
   const pMatches = safeStringEquals(password.trim(), ADMIN_PASSWORD);
-  return uMatches && pMatches;
+  return matched && pMatches;
 }
 
 /**
@@ -127,11 +148,11 @@ export async function verifyAdminCredentialsAsync(
     console.warn('Could not read admin_credentials table, using env fallback:', err);
   }
 
-  const expectedUsername = (record?.username || ADMIN_USERNAME).trim();
+  const { matched, resolvedUsername } = isAdminUsernameMatch(username, record);
   const authVersion = Number(record?.auth_version || 1);
 
-  if (!safeStringEquals(username.trim().toLowerCase(), expectedUsername.toLowerCase())) {
-    return { valid: false, authVersion, username: expectedUsername };
+  if (!matched) {
+    return { valid: false, authVersion, username: resolvedUsername };
   }
 
   const trimmedPass = password.trim();
@@ -139,7 +160,7 @@ export async function verifyAdminCredentialsAsync(
     ? verifyHashedSecret(trimmedPass, record.password_hash)
     : safeStringEquals(trimmedPass, ADMIN_PASSWORD);
 
-  return { valid, authVersion, username: expectedUsername };
+  return { valid, authVersion, username: resolvedUsername };
 }
 
 /**

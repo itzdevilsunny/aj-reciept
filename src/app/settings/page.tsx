@@ -320,7 +320,7 @@ export default function SettingsPage() {
               एडमिन सुरक्षा एवं पासवर्ड (Admin Security &amp; Forgot Password Setup)
             </h2>
             <p className="text-[11px] text-outline">
-              Username: <span className="font-mono font-bold text-secondary">{secInfo?.username || 'admin'}</span>
+              Username: <span className="font-mono font-bold text-secondary">{secInfo?.username || 'ananya'}</span>
               {' • '}
               Password Mode: <span className="font-semibold">{secInfo?.hasCustomPassword ? 'Custom DB Password' : 'Env Default'}</span>
               {' • '}

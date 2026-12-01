@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   getAdminCredentialRecord,
   hashSecret,
-  safeStringEquals,
+  isAdminUsernameMatch,
   upsertPrimaryAdminCredentials,
   verifyOtpHash,
   verifyRecoverySecret,
@@ -24,9 +24,9 @@ export async function POST(request: Request) {
     const cleanUser = String(username || '').trim();
     const cleanNewPass = String(newPassword || '').trim();
     const record = await getAdminCredentialRecord();
-    const expectedUsername = (record?.username || process.env.ADMIN_USERNAME || 'admin').trim();
+    const { matched } = isAdminUsernameMatch(cleanUser, record);
 
-    if (!cleanUser || !safeStringEquals(cleanUser.toLowerCase(), expectedUsername.toLowerCase())) {
+    if (!matched) {
       return NextResponse.json(
         { error: 'अमान्य एडमिन आईडी (Admin username does not match).' },
         { status: 400 }

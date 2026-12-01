@@ -19,7 +19,7 @@ function LoginForm() {
   // Forgot / Restore Password State
   const [viewMode, setViewMode] = useState<'login' | 'forgot'>('login');
   const [resetMethod, setResetMethod] = useState<'recovery_key' | 'email'>('recovery_key');
-  const [resetUsername, setResetUsername] = useState('admin');
+  const [resetUsername, setResetUsername] = useState('ananya');
   const [recoveryKey, setRecoveryKey] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSentMsg, setOtpSentMsg] = useState<string | null>(null);
@@ -219,7 +219,7 @@ function LoginForm() {
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="उदा. admin"
+                  placeholder="उदा. ananya"
                   className="w-full pl-9 pr-3 py-2.5 bg-surface-container-low rounded-xl text-sm text-on-surface border border-surface-container focus:border-secondary focus:bg-surface-container-lowest focus:outline-none transition-all"
                 />
               </div>
@@ -235,7 +235,7 @@ function LoginForm() {
                   onClick={() => {
                     setError(null);
                     setNotice(null);
-                    setResetUsername(username.trim() || 'admin');
+                    setResetUsername(username.trim() || 'ananya');
                     setViewMode('forgot');
                   }}
                   className="text-[11px] font-semibold text-secondary hover:underline"
@@ -341,7 +341,7 @@ function LoginForm() {
                 required
                 value={resetUsername}
                 onChange={(e) => setResetUsername(e.target.value)}
-                placeholder="admin"
+                placeholder="ananya"
                 className="w-full px-3 py-2 bg-surface-container-low rounded-xl text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
               />
             </div>
