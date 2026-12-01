@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { query, transaction } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
+import { amountInWordsIndian, computeAutoRoundOff } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,13 +11,19 @@ export async function GET(
   request: Request,
   { params }: { params: { id: string } }
 ) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   await initializeDatabase();
   const receiptIdOrToken = params.id;
 
-  // Search by ID, receipt_number, or public_token
   const receiptRes = await query(
-    `SELECT * FROM receipts
-     WHERE id = $1 OR receipt_number = $1 OR public_token = $1`,
+    `SELECT r.*, c.customer_code as joined_customer_code, c.email as customer_email
+     FROM receipts r
+     LEFT JOIN customers c ON c.id = r.customer_id
+     WHERE r.id = $1 OR r.receipt_number = $1 OR r.public_token = $1`,
     [receiptIdOrToken]
   );
 
@@ -23,24 +31,24 @@ export async function GET(
     return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
   }
 
-  const receipt = receiptRes.rows[0];
+  const rawReceipt = receiptRes.rows[0];
+  const receipt = {
+    ...rawReceipt,
+    customer_code: rawReceipt.customer_code ?? rawReceipt.joined_customer_code ?? null,
+  };
 
-  // Fetch items
   const itemsRes = await query(
-    'SELECT * FROM receipt_items WHERE receipt_id = $1 ORDER BY id ASC',
+    'SELECT * FROM receipt_items WHERE receipt_id = $1 ORDER BY COALESCE(sr_no, 1) ASC, id ASC',
     [receipt.id]
   );
 
-  // Fetch adjustments
   const adjRes = await query('SELECT * FROM receipt_adjustments WHERE receipt_id = $1', [receipt.id]);
 
-  // Fetch payments
   const payRes = await query(
-    'SELECT * FROM payments WHERE receipt_id = $1 ORDER BY created_at ASC',
+    'SELECT * FROM dues_payments WHERE receipt_id = $1 ORDER BY created_at ASC',
     [receipt.id]
   );
 
-  // Fetch shop profile
   const shopRes = await query('SELECT * FROM shops LIMIT 1');
 
   return NextResponse.json({
@@ -52,10 +60,6 @@ export async function GET(
   });
 }
 
-/**
- * DELETE /api/receipts/[id] - ADMIN ONLY
- * Permanently removes a receipt and all associated records.
- */
 export async function DELETE(
   request: Request,
   { params }: { params: { id: string } }
@@ -71,9 +75,9 @@ export async function DELETE(
   }
 
   const receiptIdOrNumber = params.id;
-
   const check = await query(
-    `SELECT id, receipt_number FROM receipts WHERE id = $1 OR receipt_number = $1`,
+    `SELECT id, receipt_number, customer_id, old_dues, final_dues, memo_type
+     FROM receipts WHERE id = $1 OR receipt_number = $1`,
     [receiptIdOrNumber]
   );
 
@@ -81,21 +85,39 @@ export async function DELETE(
     return NextResponse.json({ error: 'रसीद नहीं मिली (Receipt not found)' }, { status: 404 });
   }
 
-  const receiptId = check.rows[0].id;
-  const receiptNumber = check.rows[0].receipt_number;
+  const rec = check.rows[0];
 
   try {
     await transaction(async (tx) => {
-      await tx.query('DELETE FROM receipt_items WHERE receipt_id = $1', [receiptId]);
-      await tx.query('DELETE FROM receipt_adjustments WHERE receipt_id = $1', [receiptId]);
-      await tx.query('DELETE FROM payments WHERE receipt_id = $1', [receiptId]);
-      await tx.query('DELETE FROM customer_ledger WHERE receipt_id = $1', [receiptId]);
-      await tx.query('DELETE FROM receipts WHERE id = $1', [receiptId]);
+      await tx.query('DELETE FROM receipt_items WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM receipt_adjustments WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM dues_payments WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM payments WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM customer_ledger WHERE receipt_id = $1', [rec.id]);
+      await tx.query('DELETE FROM receipts WHERE id = $1', [rec.id]);
+
+      // Restore customer's running balance to latest remaining receipt or old_dues
+      const latestRec = await tx.query(
+        `SELECT final_dues, due_balance, last_deposit_date FROM receipts
+         WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [rec.customer_id]
+      );
+      const restoredDue =
+        latestRec.rows.length > 0
+          ? Number(latestRec.rows[0].final_dues ?? latestRec.rows[0].due_balance ?? 0)
+          : Number(rec.old_dues ?? 0);
+      const restoredLdt =
+        latestRec.rows.length > 0 ? latestRec.rows[0].last_deposit_date : null;
+
+      await tx.query(
+        `UPDATE customers SET running_due_balance = $1, khata_balance = $1, last_deposit_date = $2 WHERE id = $3`,
+        [restoredDue, restoredLdt, rec.customer_id]
+      );
     });
 
     return NextResponse.json({
       success: true,
-      message: `रसीद #${receiptNumber} सफलतापूर्वक हटा दी गई (Receipt deleted successfully)`,
+      message: `रसीद #${rec.receipt_number} सफलतापूर्वक हटा दी गई (Receipt deleted successfully)`,
     });
   } catch (err: any) {
     console.error('Error deleting receipt:', err);
@@ -106,10 +128,6 @@ export async function DELETE(
   }
 }
 
-/**
- * PUT /api/receipts/[id] - ADMIN ONLY
- * Updates customer details, items, gold/silver rates, making charges, and paid amount.
- */
 export async function PUT(
   request: Request,
   { params }: { params: { id: string } }
@@ -131,12 +149,18 @@ export async function PUT(
     customer_name,
     customer_phone,
     customer_address,
+    memo_type,
     items,
-    exchange,
+    discount_amount,
     discount = 0,
+    round_off: requestedRoundOff,
+    apply_gst = false,
+    old_dues,
+    amount_received,
     paid_amount = 0,
-    payment_mode = 'Cash',
-    apply_gst = true,
+    final_dues: requestedFinalDues,
+    manual_dues_override = false,
+    payment_mode = 'CASH',
     notes = null,
   } = body;
 
@@ -158,118 +182,167 @@ export async function PUT(
 
   const existingReceipt = existingRes.rows[0];
   const receiptId = existingReceipt.id;
+  const effectiveMemoType = memo_type || existingReceipt.memo_type || 'CREDIT MEMO';
 
   try {
     const updated = await transaction(async (tx) => {
-      // 1. Line items calculations
+      let totalGrossWt = 0;
+      let totalNetWt = 0;
       let totalMetalValue = 0;
       let totalMakingCharges = 0;
+      let itemsSubtotal = 0;
 
       const processedItems = items.map((item: any, idx: number) => {
-        const gross = Number(item.gross_weight || 0);
-        const net = Number(item.net_weight || gross);
-        const rate = Number(item.metal_rate || 0);
-        const metalVal = Math.round(net * rate);
-        totalMetalValue += metalVal;
+        const srNo = Number(item.sr_no ?? idx + 1);
+        const desc = String(item.description || item.name || 'Gold Ornament').trim();
+        const purity = item.purity || '22K (916)';
+        const pcs = Math.max(0, Math.round(Number(item.pcs ?? 1)));
+        const grossWt = Number(item.gross_wt ?? item.gross_weight ?? 0);
+        const lessWt = Number(item.less_wt ?? 0);
+        const netWt =
+          item.net_wt !== undefined && item.net_wt !== null
+            ? Number(item.net_wt)
+            : item.net_weight !== undefined && item.net_weight !== null
+            ? Number(item.net_weight)
+            : Number((grossWt - lessWt).toFixed(3));
+        const rate = Number(item.rate ?? item.metal_rate ?? 0);
+        const makingType = item.making_charge_type === 'per_gram' ? 'per_gram' : 'flat';
+        const makingRate = Number(item.making_charge_rate ?? item.making_charge ?? 0);
+        const makingCharge =
+          item.making_charge !== undefined && item.making_charge !== null
+            ? Number(item.making_charge)
+            : makingType === 'per_gram'
+            ? Number((Math.abs(netWt) * makingRate).toFixed(2))
+            : Number(makingRate.toFixed(2));
 
-        const makingRate = Number(item.making_charge_rate || 0);
-        let makingTotal = 0;
-        if (item.making_charge_type === 'flat') {
-          makingTotal = makingRate;
-        } else {
-          makingTotal = Math.round(net * makingRate);
-        }
-        totalMakingCharges += makingTotal;
+        const metalVal = Number((netWt * rate).toFixed(2));
+        const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
+        const amount =
+          item.manual_amount_override && item.amount !== undefined
+            ? Number(Number(item.amount).toFixed(2))
+            : computedAmt;
+
+        totalGrossWt += grossWt;
+        totalNetWt += netWt;
+        totalMetalValue += metalVal;
+        totalMakingCharges += makingCharge;
+        itemsSubtotal += amount;
 
         return {
-          id: item.id || `item_${Date.now()}_${idx}`,
-          receipt_id: receiptId,
+          id: crypto.randomUUID(),
+          sr_no: srNo,
           item_type: item.item_type || 'gold',
-          name: item.name || 'Gold Ornament',
-          hindi_name: item.hindi_name || null,
-          purity: item.purity || '22K (916)',
+          name: desc,
+          description: desc,
+          purity,
           huid: item.huid || null,
-          tag_number: item.tag_number || null,
-          gross_weight: gross,
-          net_weight: net,
-          metal_rate: rate,
+          pcs,
+          gross_wt: Number(grossWt.toFixed(3)),
+          less_wt: Number(lessWt.toFixed(3)),
+          net_wt: Number(netWt.toFixed(3)),
+          rate: Number(rate.toFixed(2)),
           metal_value: metalVal,
-          making_charge_type: item.making_charge_type || 'per_gram',
-          making_charge_rate: makingRate,
-          making_charge_total: makingTotal,
-          total_price: metalVal + makingTotal,
+          making_charge_type: makingType,
+          making_charge_rate: Number(makingRate.toFixed(2)),
+          making_charge: Number(makingCharge.toFixed(2)),
+          amount: Number(amount.toFixed(2)),
+          manual_amount_override: Boolean(item.manual_amount_override),
         };
       });
 
-      // 2. Old gold exchange calculation
-      let exchangeDeduction = 0;
-      let processedExchange: any = null;
-      if (exchange && Number(exchange.credit_amount || 0) > 0) {
-        exchangeDeduction = Number(exchange.credit_amount);
-        processedExchange = {
-          id: `adj_${Date.now()}`,
-          receipt_id: receiptId,
-          description: exchange.description || 'Old Gold Exchange',
-          gross_weight: Number(exchange.gross_weight || 0),
-          melting_purity_percent: Number(exchange.melting_purity_percent || 0),
-          rate_per_gram: Number(exchange.rate_per_gram || 0),
-          credit_amount: exchangeDeduction,
-        };
-      }
+      totalGrossWt = Number(totalGrossWt.toFixed(3));
+      totalNetWt = Number(totalNetWt.toFixed(3));
+      itemsSubtotal = Number(itemsSubtotal.toFixed(2));
 
-      // 3. Tax and Grand Total
-      const numDiscount = Math.max(0, Number(discount || 0));
-      const taxableAmount = Math.max(
-        0,
-        totalMetalValue + totalMakingCharges - exchangeDeduction - numDiscount
-      );
-      const gstAmount = apply_gst ? Math.round(taxableAmount * 0.03) : 0;
-      const grandTotal = taxableAmount + gstAmount;
+      const numDiscount = Math.max(0, Number(discount_amount ?? discount ?? 0));
+      const afterDiscount = Math.max(0, itemsSubtotal - numDiscount);
+      const gstAmount = apply_gst ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
+      const rawCurrentBill = afterDiscount + gstAmount;
 
-      const numPaid = Math.max(0, Number(paid_amount || 0));
-      const dueBalance = Math.max(0, grandTotal - numPaid);
+      const autoRo = computeAutoRoundOff(rawCurrentBill);
+      const roundOff =
+        requestedRoundOff !== undefined && requestedRoundOff !== null && requestedRoundOff !== ''
+          ? Number(Number(requestedRoundOff).toFixed(2))
+          : autoRo.roundOff;
+
+      const currentBillTotal = Number((rawCurrentBill + roundOff).toFixed(2));
+      const effectiveOldDues =
+        old_dues !== undefined && old_dues !== null
+          ? Number(Number(old_dues).toFixed(2))
+          : Number(existingReceipt.old_dues ?? 0);
+
+      const combinedTotal = Number((currentBillTotal + effectiveOldDues).toFixed(2));
+      const numPaid = Math.max(0, Number(amount_received ?? paid_amount ?? 0));
+
+      const finalDues =
+        manual_dues_override && requestedFinalDues !== undefined && requestedFinalDues !== null
+          ? Number(Number(requestedFinalDues).toFixed(2))
+          : Number(Math.max(0, combinedTotal - numPaid).toFixed(2));
+
+      const effectiveDate = existingReceipt.issued_date || new Date().toISOString().split('T')[0];
+      const newLdt = numPaid > 0 ? effectiveDate : existingReceipt.last_deposit_date;
+      const amountInWords = amountInWordsIndian(currentBillTotal);
 
       let paymentStatus: 'PAID' | 'PARTIAL' | 'DUE' = 'PAID';
-      if (dueBalance === 0) {
-        paymentStatus = 'PAID';
-      } else if (numPaid > 0) {
-        paymentStatus = 'PARTIAL';
-      } else {
-        paymentStatus = 'DUE';
-      }
+      if (finalDues <= 0) paymentStatus = 'PAID';
+      else if (numPaid > 0) paymentStatus = 'PARTIAL';
+      else paymentStatus = 'DUE';
 
-      // 4. Update receipts table
       await tx.query(
         `UPDATE receipts
-         SET customer_name = $1,
-             customer_phone = $2,
-             customer_address = $3,
-             metal_value = $4,
-             making_charges = $5,
-             exchange_deduction = $6,
-             discount = $7,
-             taxable_amount = $8,
-             gst_amount = $9,
-             grand_total = $10,
-             paid_amount = $11,
-             due_balance = $12,
-             payment_mode = $13,
-             payment_status = $14,
-             notes = $15
-         WHERE id = $16`,
+         SET memo_type = $1,
+             customer_name = $2,
+             customer_phone = $3,
+             customer_address = $4,
+             total_gross_wt = $5,
+             total_net_wt = $6,
+             items_subtotal = $7,
+             metal_value = $8,
+             making_charges = $9,
+             discount = $10,
+             discount_amount = $10,
+             round_off = $11,
+             taxable_amount = $12,
+             apply_gst = $13,
+             gst_amount = $14,
+             current_bill_total = $15,
+             grand_total = $15,
+             old_dues = $16,
+             combined_total = $17,
+             paid_amount = $18,
+             amount_received = $18,
+             last_deposit_date = $19,
+             due_balance = $20,
+             final_dues = $20,
+             manual_dues_override = $21,
+             amount_in_words = $22,
+             payment_mode = $23,
+             payment_status = $24,
+             notes = $25
+         WHERE id = $26`,
         [
+          effectiveMemoType,
           customer_name.trim(),
           customer_phone?.trim() || existingReceipt.customer_phone,
           customer_address?.trim() || existingReceipt.customer_address,
-          totalMetalValue,
-          totalMakingCharges,
-          exchangeDeduction,
+          totalGrossWt,
+          totalNetWt,
+          itemsSubtotal,
+          Math.round(totalMetalValue),
+          Math.round(totalMakingCharges),
           numDiscount,
-          taxableAmount,
+          roundOff,
+          afterDiscount,
+          apply_gst ? 1 : 0,
           gstAmount,
-          grandTotal,
+          currentBillTotal,
+          effectiveOldDues,
+          combinedTotal,
           numPaid,
-          dueBalance,
+          newLdt,
+          finalDues,
+          manual_dues_override ? 1 : 0,
+          amountInWords,
           payment_mode,
           paymentStatus,
           notes,
@@ -277,77 +350,79 @@ export async function PUT(
         ]
       );
 
-      // 5. Replace items
       await tx.query('DELETE FROM receipt_items WHERE receipt_id = $1', [receiptId]);
       for (const it of processedItems) {
         await tx.query(
           `INSERT INTO receipt_items (
-            id, receipt_id, item_type, name, hindi_name, purity, huid, tag_number,
-            gross_weight, net_weight, metal_rate, metal_value,
-            making_charge_type, making_charge_rate, making_charge_total, total_price
+            id, receipt_id, sr_no, item_type, name, description, purity, huid, pcs,
+            gross_weight, gross_wt, less_wt, net_weight, net_wt,
+            metal_rate, rate, metal_value,
+            making_charge_type, making_charge_rate, making_charge_total, making_charge,
+            total_price, amount, manual_amount_override
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+            $1, $2, $3, $4, $5, $6, $7, $8, $9,
+            $10, $11, $12, $13, $14,
+            $15, $16, $17,
+            $18, $19, $20, $21,
+            $22, $23, $24
           )`,
           [
             it.id,
-            it.receipt_id,
+            receiptId,
+            it.sr_no,
             it.item_type,
             it.name,
-            it.hindi_name,
+            it.description,
             it.purity,
             it.huid,
-            it.tag_number,
-            it.gross_weight,
-            it.net_weight,
-            it.metal_rate,
+            it.pcs,
+            it.gross_wt,
+            it.gross_wt,
+            it.less_wt,
+            it.net_wt,
+            it.net_wt,
+            it.rate,
+            it.rate,
             it.metal_value,
             it.making_charge_type,
             it.making_charge_rate,
-            it.making_charge_total,
-            it.total_price,
+            it.making_charge,
+            it.making_charge,
+            it.amount,
+            it.amount,
+            it.manual_amount_override ? 1 : 0,
           ]
         );
       }
 
-      // 6. Replace adjustments if any
-      await tx.query('DELETE FROM receipt_adjustments WHERE receipt_id = $1', [receiptId]);
-      if (processedExchange) {
-        await tx.query(
-          `INSERT INTO receipt_adjustments (
-            id, receipt_id, description, gross_weight, melting_purity_percent, rate_per_gram, credit_amount
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [
-            processedExchange.id,
-            processedExchange.receipt_id,
-            processedExchange.description,
-            processedExchange.gross_weight,
-            processedExchange.melting_purity_percent,
-            processedExchange.rate_per_gram,
-            processedExchange.credit_amount,
-          ]
-        );
-      }
-
-      // 7. Update payments
+      await tx.query('DELETE FROM dues_payments WHERE receipt_id = $1', [receiptId]);
       await tx.query('DELETE FROM payments WHERE receipt_id = $1', [receiptId]);
       if (numPaid > 0) {
+        const payId = crypto.randomUUID();
+        const nowIso = new Date().toISOString();
+        await tx.query(
+          `INSERT INTO dues_payments (id, receipt_id, customer_id, amount_paid, payment_mode, paid_date, note, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [payId, receiptId, existingReceipt.customer_id, numPaid, payment_mode, effectiveDate, `Memo #${existingReceipt.receipt_number} (Updated)`, nowIso]
+        );
         await tx.query(
           `INSERT INTO payments (id, receipt_id, customer_id, amount, payment_mode, reference_note, payment_type, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            `pay_${Date.now()}`,
-            receiptId,
-            existingReceipt.customer_id,
-            numPaid,
-            payment_mode,
-            `Bill #${existingReceipt.receipt_number} (Updated)`,
-            'BILL_PAYMENT',
-            new Date().toISOString(),
-          ]
+          [payId, receiptId, existingReceipt.customer_id, numPaid, payment_mode, `Memo #${existingReceipt.receipt_number} (Updated)`, 'BILL_PAYMENT', nowIso]
         );
       }
 
-      // 8. Fetch updated receipt
+      // Update customer running balance
+      await tx.query(
+        `UPDATE customers
+         SET running_due_balance = $1,
+             khata_balance = $1,
+             last_deposit_date = COALESCE($2, last_deposit_date),
+             updated_at = $3
+         WHERE id = $4`,
+        [finalDues, newLdt, new Date().toISOString(), existingReceipt.customer_id]
+      );
+
       const updatedRes = await tx.query('SELECT * FROM receipts WHERE id = $1', [receiptId]);
       return updatedRes.rows[0];
     });

@@ -152,9 +152,15 @@ export default function KhataPage() {
                     {cust.name.substring(0, 2).toUpperCase()}
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span className="font-title-sm font-semibold text-on-surface truncate">{cust.name}</span>
+                    <span className="font-title-sm font-semibold text-on-surface truncate">
+                      {cust.name}
+                      {cust.customer_code && (
+                        <span className="ml-1.5 font-mono text-xs text-secondary">[{cust.customer_code}]</span>
+                      )}
+                    </span>
                     <span className="text-xs text-on-surface-variant truncate">
-                      {cust.phone} • {cust.village_address}
+                      {cust.phone} • {cust.address || cust.village_address}
+                      {cust.last_deposit_date ? ` • LDT: ${cust.last_deposit_date}` : ''}
                     </span>
                     <button
                       onClick={() => openLedger(cust)}

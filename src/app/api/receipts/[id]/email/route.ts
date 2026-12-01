@@ -1,0 +1,135 @@
+import { NextResponse } from 'next/server';
+import { Resend } from 'resend';
+import { query } from '@/lib/db';
+import { initializeDatabase } from '@/lib/init-db';
+import { getAdminSession } from '@/lib/auth';
+import { formatBillShareText } from '@/lib/share-bill';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(
+  request: Request,
+  { params }: { params: { id: string } }
+) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const fromEmail =
+    process.env.RESEND_FROM_EMAIL?.trim() || 'Ananya Jewellers <onboarding@resend.dev>';
+
+  if (!resendApiKey || resendApiKey.includes('xxxx')) {
+    return NextResponse.json(
+      {
+        sent: false,
+        configured: false,
+        error: 'RESEND_API_KEY is not configured. Using client mailto fallback.',
+      },
+      { status: 200 }
+    );
+  }
+
+  await initializeDatabase();
+  const body = await request.json();
+  const { recipientEmail, pdfBase64 } = body;
+
+  if (!recipientEmail || !String(recipientEmail).includes('@')) {
+    return NextResponse.json(
+      { error: 'कृपया मान्य ईमेल पता दर्ज करें (Valid recipient email is required)' },
+      { status: 400 }
+    );
+  }
+
+  const receiptRes = await query(
+    `SELECT r.*, c.customer_code as joined_customer_code
+     FROM receipts r
+     LEFT JOIN customers c ON c.id = r.customer_id
+     WHERE r.id = $1 OR r.receipt_number = $1 LIMIT 1`,
+    [params.id]
+  );
+
+  if (receiptRes.rows.length === 0) {
+    return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
+  }
+
+  const receipt = {
+    ...receiptRes.rows[0],
+    customer_code: receiptRes.rows[0].customer_code ?? receiptRes.rows[0].joined_customer_code,
+  };
+
+  const itemsRes = await query(
+    'SELECT * FROM receipt_items WHERE receipt_id = $1 ORDER BY COALESCE(sr_no, 1) ASC',
+    [receipt.id]
+  );
+  const shopRes = await query('SELECT * FROM shops LIMIT 1');
+  const shop = shopRes.rows[0] || null;
+
+  const summaryText = formatBillShareText(receipt, itemsRes.rows, shop);
+  const appBase =
+    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || 'https://aj-reciept.vercel.app';
+  const publicUrl = `${appBase}/r/${receipt.public_token}`;
+
+  const resend = new Resend(resendApiKey);
+
+  const attachments = pdfBase64
+    ? [
+        {
+          filename: `Ananya_Jewellers_Memo_${receipt.receipt_number}.pdf`,
+          content: Buffer.from(pdfBase64, 'base64'),
+        },
+      ]
+    : undefined;
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+      <div style="background: #7c5800; color: #ffffff; padding: 18px 24px;">
+        <h2 style="margin: 0; font-size: 20px;">अनन्या ज्वेलर्स / ANANYA JEWELLERS</h2>
+        <p style="margin: 4px 0 0; font-size: 12px; opacity: 0.9;">Prop: Arun Kumar | Ram Charan Chhatni, Naubatpur, Patna - 801109 | +91 7488545091</p>
+      </div>
+      <div style="padding: 20px 24px; background: #ffffff; color: #1e293b;">
+        <p style="margin-top: 0;">Namaste <strong>${receipt.customer_name}</strong> ji,</p>
+        <p>Please find attached your official <strong>${receipt.memo_type || 'CASH MEMO'} #${receipt.receipt_number}</strong>.</p>
+        <pre style="background: #f8fafc; padding: 14px; border-radius: 8px; font-family: monospace; font-size: 12px; white-space: pre-wrap; border: 1px solid #e2e8f0;">${summaryText}</pre>
+        <div style="margin: 22px 0; text-align: center;">
+          <a href="${publicUrl}" style="display: inline-block; background: #7c5800; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: bold; font-size: 14px;">
+            View & Download Digital Receipt PDF
+          </a>
+        </div>
+        <p style="font-size: 11px; color: #64748b; margin-bottom: 0;">Private Link: ${publicUrl}</p>
+      </div>
+    </div>
+  `;
+
+  try {
+    const sendRes = await resend.emails.send({
+      from: fromEmail,
+      to: [String(recipientEmail).trim()],
+      subject: `${receipt.memo_type || 'Cash Memo'} #${receipt.receipt_number} - Ananya Jewellers`,
+      text: summaryText,
+      html,
+      attachments,
+    });
+
+    if ((sendRes as any)?.error) {
+      throw new Error((sendRes as any).error.message || 'Resend API rejected email');
+    }
+
+    return NextResponse.json({
+      sent: true,
+      configured: true,
+      id: (sendRes as any)?.data?.id || null,
+    });
+  } catch (err: any) {
+    console.error('Resend email error:', err);
+    return NextResponse.json(
+      {
+        sent: false,
+        configured: true,
+        error: err.message || 'Failed to send email via Resend',
+      },
+      { status: 500 }
+    );
+  }
+}

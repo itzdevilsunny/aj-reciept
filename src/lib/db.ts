@@ -54,6 +54,10 @@ export function getDatabaseType(): 'postgres' | 'sqlite' {
   return isPostgres && pgPool ? 'postgres' : 'sqlite';
 }
 
+export function getPgPool(): Pool | null {
+  return isPostgres ? pgPool : null;
+}
+
 // Convert PostgreSQL $1, $2, ... to SQLite ?
 function convertPgParamsToSqlite(sql: string): string {
   return sql.replace(/\$\d+/g, '?');

@@ -1,17 +1,30 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { query, transaction } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
+import { getAdminSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   await initializeDatabase();
   const { searchParams } = new URL(request.url);
   const onlyPending = searchParams.get('pending') !== 'false';
 
-  let sql = 'SELECT * FROM customers';
+  let sql = `
+    SELECT *,
+      COALESCE(running_due_balance, khata_balance, 0) as running_due_balance,
+      COALESCE(running_due_balance, khata_balance, 0) as khata_balance,
+      COALESCE(address, village_address, '') as address
+    FROM customers
+  `;
   if (onlyPending) {
-    sql += ' WHERE khata_balance > 0 ORDER BY khata_balance DESC';
+    sql += ' WHERE COALESCE(running_due_balance, khata_balance, 0) > 0 ORDER BY COALESCE(running_due_balance, khata_balance, 0) DESC';
   } else {
     sql += ' ORDER BY created_at DESC';
   }
@@ -21,9 +34,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   await initializeDatabase();
   const body = await request.json();
-  const { customer_id, amount, payment_mode = 'Cash', notes, receipt_id = null } = body;
+  const { customer_id, amount, payment_mode = 'CASH', notes, receipt_id = null } = body;
 
   const numAmount = Number(amount);
   if (!customer_id || isNaN(numAmount) || numAmount <= 0) {
@@ -32,13 +50,12 @@ export async function POST(request: Request) {
 
   try {
     const result = await transaction(async (tx) => {
-      // 1. Get customer
       const custRes = await tx.query('SELECT * FROM customers WHERE id = $1', [customer_id]);
       if (custRes.rows.length === 0) {
         throw new Error('Customer not found');
       }
       const customer = custRes.rows[0];
-      const prevBalance = Number(customer.khata_balance || 0);
+      const prevBalance = Number(customer.running_due_balance ?? customer.khata_balance ?? 0);
 
       if (prevBalance <= 0) {
         throw new Error('इस ग्राहक का कोई बकाया उधार नहीं है (Customer has no outstanding dues to settle).');
@@ -47,11 +64,26 @@ export async function POST(request: Request) {
         throw new Error(`जमा राशि बाक़ी से अधिक नहीं हो सकती (Settlement amount ₹${numAmount} cannot exceed balance ₹${prevBalance}).`);
       }
 
-      const newBalance = Math.max(0, prevBalance - numAmount);
+      const newBalance = Math.max(0, Number((prevBalance - numAmount).toFixed(2)));
       const nowIso = new Date().toISOString();
+      const paidDate = nowIso.split('T')[0];
 
-      // 2. Insert payment
-      const paymentId = `pay_khata_${Date.now()}`;
+      const paymentId = crypto.randomUUID();
+      await tx.query(
+        `INSERT INTO dues_payments (id, receipt_id, customer_id, amount_paid, payment_mode, paid_date, note, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          paymentId,
+          receipt_id,
+          customer_id,
+          numAmount,
+          payment_mode,
+          paidDate,
+          notes || 'खाता जमा (Khata Settlement)',
+          nowIso,
+        ]
+      );
+
       await tx.query(
         `INSERT INTO payments (id, receipt_id, customer_id, amount, payment_mode, reference_note, payment_type, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -67,16 +99,18 @@ export async function POST(request: Request) {
         ]
       );
 
-      // 3. Update customer khata_balance
-      await tx.query('UPDATE customers SET khata_balance = $1 WHERE id = $2', [newBalance, customer_id]);
+      await tx.query(
+        `UPDATE customers
+         SET running_due_balance = $1, khata_balance = $1, last_deposit_date = $2, updated_at = $3
+         WHERE id = $4`,
+        [newBalance, paidDate, nowIso, customer_id]
+      );
 
-      // 4. Insert Ledger Credit entry
-      const ledgerId = `ledg_${Date.now()}`;
       await tx.query(
         `INSERT INTO customer_ledger (id, customer_id, receipt_id, payment_id, entry_type, amount, balance_after, description, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
-          ledgerId,
+          crypto.randomUUID(),
           customer_id,
           receipt_id,
           paymentId,
@@ -88,36 +122,40 @@ export async function POST(request: Request) {
         ]
       );
 
-      // 5. Update receipts: Targeted receipt OR FIFO across all open customer receipts
       if (receipt_id) {
-        const recRes = await tx.query('SELECT due_balance, paid_amount FROM receipts WHERE id = $1', [receipt_id]);
+        const recRes = await tx.query(
+          'SELECT COALESCE(final_dues, due_balance, 0) as due, COALESCE(amount_received, paid_amount, 0) as paid FROM receipts WHERE id = $1',
+          [receipt_id]
+        );
         if (recRes.rows.length > 0) {
-          const recDue = Math.max(0, Number(recRes.rows[0].due_balance) - numAmount);
-          const recPaid = Number(recRes.rows[0].paid_amount) + numAmount;
+          const recDue = Math.max(0, Number(recRes.rows[0].due) - numAmount);
+          const recPaid = Number(recRes.rows[0].paid) + numAmount;
           const status = recDue === 0 ? 'PAID' : 'PARTIAL';
           await tx.query(
-            'UPDATE receipts SET due_balance = $1, paid_amount = $2, payment_status = $3 WHERE id = $4',
-            [recDue, recPaid, status, receipt_id]
+            `UPDATE receipts SET due_balance = $1, final_dues = $1, paid_amount = $2, amount_received = $2,
+             last_deposit_date = $3, payment_status = $4 WHERE id = $5`,
+            [recDue, recPaid, paidDate, status, receipt_id]
           );
         }
       } else {
-        // FIFO multi-receipt settlement
         const openRecs = await tx.query(
-          'SELECT id, due_balance, paid_amount FROM receipts WHERE customer_id = $1 AND due_balance > 0 ORDER BY created_at ASC',
+          `SELECT id, COALESCE(final_dues, due_balance, 0) as due, COALESCE(amount_received, paid_amount, 0) as paid
+           FROM receipts WHERE customer_id = $1 AND COALESCE(final_dues, due_balance, 0) > 0 ORDER BY created_at ASC`,
           [customer_id]
         );
         let remaining = numAmount;
         for (const rec of openRecs.rows) {
           if (remaining <= 0) break;
-          const currentDue = Number(rec.due_balance || 0);
+          const currentDue = Number(rec.due || 0);
           const toDeduct = Math.min(remaining, currentDue);
           const nextDue = currentDue - toDeduct;
-          const nextPaid = Number(rec.paid_amount || 0) + toDeduct;
+          const nextPaid = Number(rec.paid || 0) + toDeduct;
           const nextStatus = nextDue === 0 ? 'PAID' : 'PARTIAL';
 
           await tx.query(
-            'UPDATE receipts SET due_balance = $1, paid_amount = $2, payment_status = $3 WHERE id = $4',
-            [nextDue, nextPaid, nextStatus, rec.id]
+            `UPDATE receipts SET due_balance = $1, final_dues = $1, paid_amount = $2, amount_received = $2,
+             last_deposit_date = $3, payment_status = $4 WHERE id = $5`,
+            [nextDue, nextPaid, paidDate, nextStatus, rec.id]
           );
           remaining -= toDeduct;
         }
@@ -129,6 +167,7 @@ export async function POST(request: Request) {
         settled_amount: numAmount,
         previous_balance: prevBalance,
         new_balance: newBalance,
+        last_deposit_date: paidDate,
       };
     });
 

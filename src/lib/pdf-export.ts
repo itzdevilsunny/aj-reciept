@@ -7,16 +7,20 @@ export async function generatePdfBlob(elementId: string): Promise<{ blob: Blob; 
     throw new Error(`Element with id ${elementId} not found`);
   }
 
-  // Render element to high-res canvas with accurate window dimensions
+  // Ensure web fonts (Inter, Noto Sans Devanagari) are loaded before capturing
+  if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
+    await (document as any).fonts.ready;
+  }
+
   const canvas = await html2canvas(element, {
-    scale: 2.5,
+    scale: 2.4,
     useCORS: true,
     logging: false,
     backgroundColor: '#ffffff',
-    windowWidth: element.scrollWidth,
+    windowWidth: Math.max(element.scrollWidth, 820),
   });
 
-  const imgData = canvas.toDataURL('image/jpeg', 0.95);
+  const imgData = canvas.toDataURL('image/jpeg', 0.94);
 
   // A4 dimensions in mm: 210 x 297
   const pdf = new jsPDF({
@@ -28,15 +32,39 @@ export async function generatePdfBlob(elementId: string): Promise<{ blob: Blob; 
   const pdfWidth = pdf.internal.pageSize.getWidth();
   const pdfHeight = pdf.internal.pageSize.getHeight();
 
-  const margin = 10;
-  const contentWidth = pdfWidth - margin * 2;
-  const contentHeight = (canvas.height * contentWidth) / canvas.width;
+  const margin = 8;
+  const maxContentWidth = pdfWidth - margin * 2;
+  const maxContentHeight = pdfHeight - margin * 2;
 
-  // Add memo image centered
-  pdf.addImage(imgData, 'JPEG', margin, margin, contentWidth, Math.min(contentHeight, pdfHeight - margin * 2));
+  let drawWidth = maxContentWidth;
+  let drawHeight = (canvas.height * drawWidth) / canvas.width;
+
+  // Scale down proportionally if content height exceeds 1 A4 page so it strictly stays 1 page
+  if (drawHeight > maxContentHeight) {
+    const ratio = maxContentHeight / drawHeight;
+    drawHeight = maxContentHeight;
+    drawWidth = drawWidth * ratio;
+  }
+
+  const offsetX = (pdfWidth - drawWidth) / 2;
+  pdf.addImage(imgData, 'JPEG', offsetX, margin, drawWidth, drawHeight);
 
   const blob = pdf.output('blob');
   return { blob, pdf };
+}
+
+export async function generatePdfBase64(elementId: string): Promise<string> {
+  const { blob } = await generatePdfBlob(elementId);
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = reader.result as string;
+      const base64 = dataUrl.split(',')[1] || '';
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
 }
 
 export async function generatePdfFile(elementId: string, filename: string): Promise<File> {

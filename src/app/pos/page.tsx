@@ -534,7 +534,7 @@ export default function PosBillingPage() {
                   </div>
                   <div className="text-right">
                     <span className="font-numeric-table font-bold text-headline-sm text-on-surface">
-                      ₹{item.total_price.toLocaleString('en-IN')}
+                      ₹{(item.total_price ?? item.amount ?? 0).toLocaleString('en-IN')}
                     </span>
                     <span className="font-label-sm text-outline block">कुल मूल्य</span>
                   </div>
@@ -1008,7 +1008,7 @@ export default function PosBillingPage() {
               <div className="p-3 rounded-lg bg-surface-container-low text-sm flex justify-between font-semibold">
                 <span>कुल आभूषण दाम:</span>
                 <span className="text-secondary font-numeric-table text-base">
-                  ₹{itemForm.total_price.toLocaleString('en-IN')}
+                  ₹{(itemForm.total_price ?? itemForm.amount ?? 0).toLocaleString('en-IN')}
                 </span>
               </div>
 

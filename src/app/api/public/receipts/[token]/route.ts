@@ -15,9 +15,13 @@ export async function GET(
     return NextResponse.json({ error: 'अमान्य टोकन (Invalid token)' }, { status: 400 });
   }
 
-  // STRICT ISOLATION: Query ONLY by public_token
+  // STRICT ISOLATION: Query ONLY by exact public_token
   const receiptRes = await query(
-    `SELECT * FROM receipts WHERE public_token = $1 LIMIT 1`,
+    `SELECT r.*, c.customer_code as joined_customer_code
+     FROM receipts r
+     LEFT JOIN customers c ON c.id = r.customer_id
+     WHERE r.public_token = $1
+     LIMIT 1`,
     [token.trim()]
   );
 
@@ -25,34 +29,31 @@ export async function GET(
     return NextResponse.json({ error: 'रसीद नहीं मिली (Receipt not found)' }, { status: 404 });
   }
 
-  const receipt = receiptRes.rows[0];
+  const rawReceipt = receiptRes.rows[0];
+  const receipt = {
+    ...rawReceipt,
+    customer_code: rawReceipt.customer_code ?? rawReceipt.joined_customer_code ?? null,
+  };
 
-  // Fetch items
+  // Fetch 8-column line items
   const itemsRes = await query(
-    'SELECT * FROM receipt_items WHERE receipt_id = $1 ORDER BY id ASC',
+    'SELECT * FROM receipt_items WHERE receipt_id = $1 ORDER BY COALESCE(sr_no, 1) ASC, id ASC',
     [receipt.id]
   );
 
-  // Fetch adjustments (old gold exchange, discounts)
+  // Fetch adjustments
   const adjRes = await query(
     'SELECT * FROM receipt_adjustments WHERE receipt_id = $1',
     [receipt.id]
   );
 
-  // Fetch payment records
-  const payRes = await query(
-    'SELECT * FROM payments WHERE receipt_id = $1 ORDER BY created_at ASC',
-    [receipt.id]
-  );
-
-  // Fetch shop details
+  // Fetch shop details only
   const shopRes = await query('SELECT * FROM shops LIMIT 1');
 
   return NextResponse.json({
     receipt,
     items: itemsRes.rows,
     adjustments: adjRes.rows,
-    payments: payRes.rows,
     shop: shopRes.rows[0] || null,
   });
 }

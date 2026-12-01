@@ -1,41 +1,29 @@
-import { generatePdfFile, exportElementToPdf } from './pdf-export';
+import { generatePdfFile, generatePdfBase64, exportElementToPdf } from './pdf-export';
+import { formatDateDDMMYYYY } from './number-to-words';
 
 /**
- * Structured bill sharing utility for WhatsApp & Email
- * Clean English formatting with zero emoji/surrogate characters to prevent encoding artifacts.
+ * Structured bill sharing utility for WhatsApp & Email (Resend + mailto fallback)
+ * Clean ASCII/Unicode formatting with zero emoji surrogate artifacts.
  */
 
 export function normalizeIndianPhone(phone?: string | null): string | null {
   if (!phone) return null;
-
-  // Remove all non-numeric characters
   const digits = phone.replace(/\D/g, '');
-
-  // Ignore dummy/walk-in phone numbers like 9999999999 or 0000000000
   if (/^(\d)\1{9}$/.test(digits)) {
     return null;
   }
-
-  // 10-digit Indian mobile number
   if (digits.length === 10) {
     return `91${digits}`;
   }
-
-  // 11-digit starting with 0 (e.g., 09835214789)
   if (digits.length === 11 && digits.startsWith('0')) {
     return `91${digits.slice(1)}`;
   }
-
-  // 12-digit starting with 91 (e.g., 919835214789)
   if (digits.length === 12 && digits.startsWith('91')) {
     return digits;
   }
-
-  // If already international (e.g. 10 to 15 digits)
   if (digits.length >= 10 && digits.length <= 15) {
     return digits;
   }
-
   return null;
 }
 
@@ -44,111 +32,108 @@ export function formatBillShareText(
   items: any[] = [],
   shop: any = null
 ): string {
-  const shopName = shop?.name || 'Ananya Jewellers';
-  const proprietor = shop?.proprietor || 'Arun Kumar';
-  const branch = shop?.branch || 'Naubatpur';
-  const shopAddress = shop?.address || `Ram Charan Chhatni, ${branch}, Patna, Bihar - 801109`;
+  const shopName = shop?.name_en || shop?.name || 'ANANYA JEWELLERS';
+  const proprietor = shop?.proprietor_name || shop?.proprietor || 'Arun Kumar';
+  const shopAddress =
+    shop?.address || 'Ram Charan Chhatni, Naubatpur, Patna, Bihar - 801109';
   const shopPhone = shop?.phone || '+91 7488545091';
-  const gstin = shop?.gstin || '10AABCA1234F1Z8';
 
   const custName = receipt.customer_name ? receipt.customer_name.trim() : 'Customer';
-  const custPhone = receipt.customer_phone && receipt.customer_phone !== '9999999999' ? receipt.customer_phone.trim() : '';
+  const custCodeStr = receipt.customer_code ? ` [${receipt.customer_code}]` : '';
+  const custPhone =
+    receipt.customer_phone && receipt.customer_phone !== '9999999999'
+      ? receipt.customer_phone.trim()
+      : '';
 
-  const dateStr = receipt.created_at
-    ? new Date(receipt.created_at).toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
-    : new Date().toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
+  const memoType = receipt.memo_type || 'CASH MEMO';
+  const dateStr = receipt.issued_date
+    ? formatDateDDMMYYYY(receipt.issued_date)
+    : receipt.created_at
+    ? formatDateDDMMYYYY(receipt.created_at)
+    : formatDateDDMMYYYY(new Date());
+  const timeStr = receipt.issued_time ? ` ${receipt.issued_time}` : '';
 
-  // Private Customer-Only Receipt Link: /r/[token] (Strict Isolation)
   const appBaseUrl =
     (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_APP_URL) ||
     (typeof window !== 'undefined' && window.location?.origin) ||
     '';
 
   const token = receipt.public_token || receipt.id;
-  let receiptUrl = '';
-  if (appBaseUrl && token) {
-    receiptUrl = `${appBaseUrl}/r/${token}`;
-  }
+  const receiptUrl = appBaseUrl && token ? `${appBaseUrl.replace(/\/$/, '')}/r/${token}` : '';
 
-  // Format Itemized List
   let itemsFormatted = '';
   if (items && items.length > 0) {
     itemsFormatted = items
       .map((it: any, idx: number) => {
+        const desc = it.description || it.name || 'Jewellery Item';
         const purityStr = it.purity ? ` (${it.purity})` : '';
-        const wt = it.net_weight || it.gross_weight || 0;
-        const rate = Number(it.metal_rate || 0).toLocaleString('en-IN');
-        const making = Number(it.making_charge_total || 0).toLocaleString('en-IN');
-        const price = Number(it.total_price || 0).toLocaleString('en-IN');
-        const huidStr = it.huid ? ` | HUID: ${it.huid}` : '';
-        return `${idx + 1}. *${it.name}${purityStr}*\n   • Net Wt: ${wt}g @ Rs ${rate}/g\n   • Making Charges: Rs ${making}${huidStr}\n   • Item Total: Rs ${price}`;
+        const pcs = Number(it.pcs || 1);
+        const gross = Number(it.gross_wt ?? it.gross_weight ?? 0).toFixed(3);
+        const net = Number(it.net_wt ?? it.net_weight ?? 0).toFixed(3);
+        const rate = Number(it.rate ?? it.metal_rate ?? 0).toLocaleString('en-IN');
+        const making = Number(it.making_charge ?? it.making_charge_total ?? 0).toLocaleString('en-IN');
+        const amt = Number(it.amount ?? it.total_price ?? 0).toLocaleString('en-IN');
+        return `${idx + 1}. *${desc}${purityStr}*\n   Pcs: ${pcs} | Gross: ${gross}g | Net: ${net}g @ Rs ${rate}/g\n   Making: Rs ${making} | Amount: Rs ${amt}`;
       })
       .join('\n\n');
   } else if (receipt.first_item_name) {
     const purity = receipt.first_item_purity ? ` (${receipt.first_item_purity})` : '';
-    itemsFormatted = `• *${receipt.first_item_name}${purity}*`;
+    itemsFormatted = `*${receipt.first_item_name}${purity}*`;
   } else {
-    itemsFormatted = '• *Jewellery Ornament Items*';
+    itemsFormatted = '*Jewellery Ornament Items*';
   }
 
-  // Metal & Making totals
-  const metalValue = Number(receipt.metal_value || 0).toLocaleString('en-IN');
-  const makingCharges = Number(receipt.making_charges || 0).toLocaleString('en-IN');
-  const gstAmount = Number(receipt.gst_amount || 0).toLocaleString('en-IN');
-  const grandTotal = Number(receipt.grand_total || 0).toLocaleString('en-IN');
-  const paidAmount = Number(receipt.paid_amount || 0).toLocaleString('en-IN');
-  const dueBalance = Number(receipt.due_balance || 0);
-  const paymentMode = receipt.payment_mode || 'Cash';
+  const currentBillTotal = Number(
+    receipt.current_bill_total ?? receipt.grand_total ?? 0
+  );
+  const oldDues = Number(receipt.old_dues ?? 0);
+  const combinedTotal = Number(receipt.combined_total ?? currentBillTotal + oldDues);
+  const amountReceived = Number(receipt.amount_received ?? receipt.paid_amount ?? 0);
+  const finalDues = Number(
+    receipt.final_dues ?? receipt.due_balance ?? Math.max(0, combinedTotal - amountReceived)
+  );
+  const ldtStr = receipt.last_deposit_date
+    ? formatDateDDMMYYYY(receipt.last_deposit_date)
+    : '-';
+  const discountAmt = Number(receipt.discount_amount ?? receipt.discount ?? 0);
+  const roundOff = Number(receipt.round_off ?? 0);
+  const gstAmt = Number(receipt.gst_amount ?? 0);
+  const paymentMode = receipt.payment_mode || 'CASH';
 
-  let exchangeSection = '';
-  if (Number(receipt.exchange_deduction || 0) > 0) {
-    exchangeSection = `\n• Old Gold Exchange: -Rs ${Number(receipt.exchange_deduction).toLocaleString('en-IN')}`;
-  }
-
-  let discountSection = '';
-  if (Number(receipt.discount || 0) > 0) {
-    discountSection = `\n• Special Discount: -Rs ${Number(receipt.discount).toLocaleString('en-IN')}`;
-  }
-
-  const paymentStatusLine =
-    dueBalance > 0
-      ? `*Balance Due: Rs ${dueBalance.toLocaleString('en-IN')}*`
-      : `*Payment Status: Fully Paid*`;
+  const discountLine =
+    discountAmt > 0 ? `\n- Discount: -Rs ${discountAmt.toLocaleString('en-IN')}` : '';
+  const gstLine =
+    gstAmt > 0 ? `\n- GST (3%): Rs ${gstAmt.toLocaleString('en-IN')}` : '';
+  const roundLine =
+    roundOff !== 0
+      ? `\n- R.Off: ${roundOff > 0 ? '+' : ''}Rs ${roundOff.toFixed(2)}`
+      : '';
 
   const publicUrlSection = receiptUrl
-    ? `\nView Digital Receipt:\n${receiptUrl}\n`
+    ? `\nView / Download Official Receipt PDF:\n${receiptUrl}\n`
     : '';
 
   return `Namaste ${custName} ji, Welcome to *${shopName}*!
 
-*${shopName.toUpperCase()}*
+*${String(shopName).toUpperCase()}*
 Prop: ${proprietor}
 ${shopAddress}
-Phone: ${shopPhone} | GSTIN: ${gstin}
+Phone: ${shopPhone}
 -------------------------------------------
-Cash Memo No: ${receipt.receipt_number}
-Date: ${dateStr}
-Customer: ${custName}${custPhone ? ` (${custPhone})` : ''}
+${memoType} | Sr. No: ${receipt.receipt_number}
+Date: ${dateStr}${timeStr}
+Customer: ${custName}${custCodeStr}${custPhone ? ` | ${custPhone}` : ''}
 -------------------------------------------
-ITEMIZED ORNAMENT DETAILS:
+ITEMIZED DETAILS:
 
 ${itemsFormatted}
 -------------------------------------------
-BILL SUMMARY:
-• Total Metal Value: Rs ${metalValue}
-• Total Making Charges: Rs ${makingCharges}${exchangeSection}${discountSection}
-• GST (3%): Rs ${gstAmount}
-• *Grand Total: Rs ${grandTotal}*
-• *Amount Paid (${paymentMode}): Rs ${paidAmount}*
-• ${paymentStatusLine}
+BILL & KHATA SUMMARY:${discountLine}${gstLine}${roundLine}
+- Current Bill Total: Rs ${currentBillTotal.toLocaleString('en-IN')}
+- Old Dues: Rs ${oldDues.toLocaleString('en-IN')}
+- *Total (Bill + Old Dues): Rs ${combinedTotal.toLocaleString('en-IN')}*
+- *Amount Received (${paymentMode}): Rs ${amountReceived.toLocaleString('en-IN')}* (LDT: ${ldtStr})
+- *Final Dues: Rs ${finalDues.toLocaleString('en-IN')}*
 -------------------------------------------${publicUrlSection}
 Thank you for shopping with Ananya Jewellers! Visit again.`;
 }
@@ -175,8 +160,9 @@ export function getEmailShareUrl(
   shop: any = null,
   recipientEmail?: string
 ): string {
-  const shopName = shop?.name || 'Ananya Jewellers';
-  const subject = `Cash Memo #${receipt.receipt_number} - ${shopName}`;
+  const shopName = shop?.name_en || shop?.name || 'Ananya Jewellers';
+  const memoType = receipt.memo_type || 'Cash Memo';
+  const subject = `${memoType} #${receipt.receipt_number} - ${shopName}`;
   const body = formatBillShareText(receipt, items, shop);
 
   const emailParam = recipientEmail?.trim() ? encodeURIComponent(recipientEmail.trim()) : '';
@@ -193,17 +179,12 @@ export interface ShareBillOptions {
   onToast?: (message: string) => void;
 }
 
-/**
- * Enhanced WhatsApp share: Uses Web Share API with attached PDF when supported.
- * On desktop, immediately opens WhatsApp tab (unblocked) and concurrently triggers PDF download.
- */
 export async function shareBillOnWhatsApp(options: ShareBillOptions): Promise<void> {
   const { receipt, items = [], shop, elementId = 'jewelleryMemo', overridePhone, onToast } = options;
   const waUrl = getWhatsAppShareUrl(receipt, items, shop, overridePhone);
+  const isMobileShare =
+    typeof navigator !== 'undefined' && typeof navigator.canShare === 'function';
 
-  const isMobileShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function';
-
-  // Desktop: open window handle immediately synchronously so popup blockers NEVER block it
   let waWindow: Window | null = null;
   if (!isMobileShare && typeof window !== 'undefined') {
     waWindow = window.open(waUrl, '_blank');
@@ -222,28 +203,19 @@ export async function shareBillOnWhatsApp(options: ShareBillOptions): Promise<vo
     }
   }
 
-  // 1. Try native Web Share API with attached PDF file (Android/iOS Chrome/Safari)
-  if (
-    pdfFile &&
-    isMobileShare &&
-    navigator.canShare({ files: [pdfFile] })
-  ) {
+  if (pdfFile && isMobileShare && navigator.canShare({ files: [pdfFile] })) {
     try {
       await navigator.share({
-        title: `Cash Memo #${receipt.receipt_number} - ${shop?.name || 'Ananya Jewellers'}`,
-        text: text,
+        title: `${receipt.memo_type || 'Cash Memo'} #${receipt.receipt_number} - Ananya Jewellers`,
+        text,
         files: [pdfFile],
       });
       return;
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        return;
-      }
-      console.warn('Native share failed or dismissed, using fallback:', err);
+      if (err?.name === 'AbortError') return;
     }
   }
 
-  // 2. Concurrently download PDF so the user has the file ready to attach
   if (pdfFile) {
     const url = URL.createObjectURL(pdfFile);
     const a = document.createElement('a');
@@ -253,43 +225,82 @@ export async function shareBillOnWhatsApp(options: ShareBillOptions): Promise<vo
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  } else if (typeof document !== 'undefined' && elementId && document.getElementById(elementId)) {
-    await exportElementToPdf(elementId, filename);
   }
 
-  // If window was not opened yet (e.g. mobile fallback)
   if (!waWindow && typeof window !== 'undefined') {
     window.open(waUrl, '_blank');
   }
 
-  const alertMsg = 'PDF bill downloaded — please attach it to your WhatsApp chat';
-  if (onToast) {
-    onToast(alertMsg);
-  } else if (typeof window !== 'undefined') {
-    alert(alertMsg);
-  }
+  const msg = 'WhatsApp opened with private /r/[token] link & PDF downloaded!';
+  if (onToast) onToast(msg);
 }
 
 /**
- * Enhanced Email share: Generates and downloads the PDF receipt, then opens mailto: with full itemized details.
+ * Enhanced Email share:
+ * 1. If recipientEmail is provided, attempts automated Resend delivery via POST /api/receipts/[id]/email with PDF attachment.
+ * 2. If Resend is not configured or fails, downloads PDF & opens mailto: with full summary + private /r/[token] link.
  */
 export async function shareBillViaEmail(options: ShareBillOptions): Promise<void> {
-  const { receipt, items = [], shop, elementId = 'jewelleryMemo', recipientEmail, onToast } = options;
+  const {
+    receipt,
+    items = [],
+    shop,
+    elementId = 'jewelleryMemo',
+    recipientEmail,
+    onToast,
+  } = options;
+
+  const targetEmail = (recipientEmail || receipt?.customer_email || '').trim();
+  let pdfBase64: string | undefined;
+
+  if (typeof document !== 'undefined' && elementId && document.getElementById(elementId)) {
+    try {
+      pdfBase64 = await generatePdfBase64(elementId);
+    } catch (err) {
+      console.warn('Failed to generate base64 PDF for email:', err);
+    }
+  }
+
+  // Attempt server-side Resend delivery if recipientEmail is provided
+  if (targetEmail && receipt?.id) {
+    try {
+      const res = await fetch(`/api/receipts/${encodeURIComponent(receipt.id)}/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipientEmail: targetEmail,
+          pdfBase64,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.sent) {
+        const okMsg = `ईमेल सफलतापूर्वक ${targetEmail} पर PDF सहित भेजा गया!`;
+        if (onToast) onToast(okMsg);
+        else if (typeof window !== 'undefined') alert(okMsg);
+        return;
+      }
+    } catch (err) {
+      console.warn('Server email dispatch failed, using mailto fallback:', err);
+    }
+  }
+
+  // Fallback: Download PDF + open mailto:
   const rawFilename = `${receipt.receipt_number || 'CashMemo'}_${receipt.customer_name || 'Customer'}`;
   const filename = rawFilename.replace(/\s+/g, '_');
 
   if (typeof document !== 'undefined' && elementId && document.getElementById(elementId)) {
     try {
       await exportElementToPdf(elementId, filename);
-      const msg = 'PDF bill downloaded — please attach it to your email';
-      if (onToast) {
-        onToast(msg);
-      }
     } catch (err) {
       console.warn('PDF export failed:', err);
     }
   }
 
-  const emailUrl = getEmailShareUrl(receipt, items, shop, recipientEmail);
-  window.location.href = emailUrl;
+  const emailUrl = getEmailShareUrl(receipt, items, shop, targetEmail);
+  if (typeof window !== 'undefined') {
+    window.location.href = emailUrl;
+  }
+  if (onToast) {
+    onToast('PDF downloaded — attach it to the pre-filled email!');
+  }
 }

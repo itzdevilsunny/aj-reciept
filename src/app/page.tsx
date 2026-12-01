@@ -2,83 +2,111 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { exportElementToPdf } from '@/lib/pdf-export';
+import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
+import { MemoType } from '@/lib/types';
 import {
-  formatBillShareText,
-  shareBillOnWhatsApp,
-  shareBillViaEmail,
-  getWhatsAppShareUrl,
-  getEmailShareUrl,
-  normalizeIndianPhone
-} from '@/lib/share-bill';
+  amountInWordsIndian,
+  computeAutoRoundOff,
+  formatDateDDMMYYYY,
+  formatTimeHHMMSS,
+} from '@/lib/number-to-words';
+import { exportElementToPdf } from '@/lib/pdf-export';
+import { shareBillOnWhatsApp, shareBillViaEmail } from '@/lib/share-bill';
 
-interface MemoItem {
+interface BuilderItem {
   id: string;
-  name: string;
+  sr_no: number;
+  description: string;
   purity: string;
-  huid?: string;
-  gross_weight: number;
-  net_weight: number;
-  metal_rate: number;
-  metal_value: number;
+  huid: string;
+  pcs: number;
+  gross_wt: number;
+  less_wt: number;
+  net_wt: number;
+  rate: number;
   making_charge_type: 'per_gram' | 'flat';
   making_charge_rate: number;
-  making_charge_total: number;
-  total_price: number;
+  making_charge: number;
+  amount: number;
+  manual_amount_override: boolean;
+}
+
+function createEmptyItem(srNo: number, defaultRate = 0): BuilderItem {
+  return {
+    id: `item_${Date.now()}_${srNo}`,
+    sr_no: srNo,
+    description: '',
+    purity: '22K (916)',
+    huid: '',
+    pcs: 1,
+    gross_wt: 0,
+    less_wt: 0,
+    net_wt: 0,
+    rate: defaultRate,
+    making_charge_type: 'per_gram',
+    making_charge_rate: 0,
+    making_charge: 0,
+    amount: 0,
+    manual_amount_override: false,
+  };
 }
 
 export default function CashMemoBuilderPage() {
   const [shop, setShop] = useState<any>(null);
   const [rates, setRates] = useState<any>(null);
 
-  // Bill Header
+  // Memo Header & Meta
+  const [memoType, setMemoType] = useState<MemoType>('CREDIT MEMO');
   const [billNumber, setBillNumber] = useState('');
   const [billDate, setBillDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [billTime, setBillTime] = useState(() => formatTimeHHMMSS(new Date()));
 
-  // Customer Details (Fast Manual Entry)
+  // Customer & Khata Search / Selection (Zero dummy defaults)
+  const [customerId, setCustomerId] = useState<string | null>(null);
+  const [customerCode, setCustomerCode] = useState<string>('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerResults, setCustomerResults] = useState<any[]>([]);
+  const [showDropdown, setShowDropdown] = useState(false);
 
-  // Item Rows
-  const [items, setItems] = useState<MemoItem[]>([
-    {
-      id: 'item_1',
-      name: '22K Gold Chain (स्वर्ण चेन)',
-      purity: '22K (916)',
-      huid: '8K2M9P',
-      gross_weight: 12.45,
-      net_weight: 12.45,
-      metal_rate: 6680,
-      metal_value: 83166,
-      making_charge_type: 'per_gram',
-      making_charge_rate: 530,
-      making_charge_total: 6599,
-      total_price: 89765,
-    },
-  ]);
+  // Prior Customer Khata Balance & LDT
+  const [oldDues, setOldDues] = useState<number>(0);
+  const [priorLdt, setPriorLdt] = useState<string | null>(null);
 
-  // Old Gold Exchange
-  const [hasExchange, setHasExchange] = useState(false);
-  const [exchangeDesc, setExchangeDesc] = useState('Old Gold Coins (पुरानी गिन्नी)');
-  const [exchangeWeight, setExchangeWeight] = useState(2.5);
-  const [exchangePurity, setExchangePurity] = useState(88);
-  const [exchangeRate, setExchangeRate] = useState(6000);
+  // 8-Column Ornament Items (Zero dummy data)
+  const [items, setItems] = useState<BuilderItem[]>([createEmptyItem(1, 0)]);
 
-  // Financial adjustments & Payment
-  const [discount, setDiscount] = useState(0);
-  const [applyGst, setApplyGst] = useState(true);
-  const [paidAmount, setPaidAmount] = useState<number>(50000);
-  const [isDueLocked, setIsDueLocked] = useState(true);
-  const [paymentMode, setPaymentMode] = useState('Cash');
+  // Totals & Adjustments
+  const [discountAmount, setDiscountAmount] = useState<number>(0);
+  const [applyGst, setApplyGst] = useState<boolean>(false);
+  const [manualRoundOff, setManualRoundOff] = useState<boolean>(false);
+  const [customRoundOff, setCustomRoundOff] = useState<number>(0);
+
+  // 4-Metric Settlement
+  const [amountReceived, setAmountReceived] = useState<number>(0);
+  const [paymentMode, setPaymentMode] = useState<string>('CASH');
+  const [manualDuesOverride, setManualDuesOverride] = useState<boolean>(false);
+  const [customFinalDues, setCustomFinalDues] = useState<number>(0);
   const [notes, setNotes] = useState('');
 
-  // Status
+  // Action Status
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<any>(null);
 
-  // Load shop & bullion rates & auto sequential bill number
+  // Live clock tick until receipt is saved
+  useEffect(() => {
+    if (lastSaved) return;
+    const timer = setInterval(() => {
+      setBillTime(formatTimeHHMMSS(new Date()));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lastSaved]);
+
+  // Initial load: shop, bullion rates, next sequential Sr. No.
   useEffect(() => {
     fetch('/api/shop', { cache: 'no-store' })
       .then((res) => res.json())
@@ -89,146 +117,246 @@ export default function CashMemoBuilderPage() {
       .then((res) => res.json())
       .then((data) => {
         setRates(data);
+        const live22kPerGram = data?.gold_22k_10g ? Math.round(Number(data.gold_22k_10g) / 10) : 0;
+        if (live22kPerGram > 0) {
+          setItems((prev) =>
+            prev.map((it, i) => (i === 0 && it.rate === 0 && !it.description ? { ...it, rate: live22kPerGram } : it))
+          );
+        }
       })
       .catch((err) => console.error(err));
 
-    fetch('/api/receipts?limit=1')
+    fetch('/api/receipts?nextNumber=1', { cache: 'no-store' })
       .then((res) => res.json())
-      .then((receipts) => {
-        const year = new Date().getFullYear();
-        const nextNum = (receipts.length > 0 ? receipts.length + 1 : 1).toString().padStart(3, '0');
-        setBillNumber(`AJ-${year}-${nextNum}`);
+      .then((d) => {
+        if (d?.nextNumber) setBillNumber(String(d.nextNumber));
       })
-      .catch(() => {
-        setBillNumber(`AJ-${new Date().getFullYear()}-001`);
-      });
+      .catch(() => setBillNumber('1'));
   }, []);
 
-  // Update item calculations
-  const updateItem = (index: number, field: keyof MemoItem, value: any) => {
-    const updated = [...items];
-    const item = { ...updated[index], [field]: value };
+  // Customer search autocomplete
+  useEffect(() => {
+    const q = customerSearch.trim();
+    if (q.length < 1) {
+      setCustomerResults([]);
+      return;
+    }
+    const handle = setTimeout(() => {
+      fetch(`/api/customers?q=${encodeURIComponent(q)}`, { cache: 'no-store' })
+        .then((res) => res.json())
+        .then((rows) => {
+          if (Array.isArray(rows)) setCustomerResults(rows);
+        })
+        .catch(() => {});
+    }, 180);
+    return () => clearTimeout(handle);
+  }, [customerSearch]);
 
-    const gross = Number(item.gross_weight || 0);
-    const net = Number(item.net_weight || gross);
-    const rate = Number(item.metal_rate || 0);
-    const makingRate = Number(item.making_charge_rate || 0);
-
-    const metalVal = Math.round(net * rate);
-    const makingTotal = item.making_charge_type === 'flat' ? makingRate : Math.round(net * makingRate);
-
-    item.metal_value = metalVal;
-    item.making_charge_total = makingTotal;
-    item.total_price = metalVal + makingTotal;
-
-    updated[index] = item;
-    setItems(updated);
+  const selectExistingCustomer = (c: any) => {
+    setCustomerId(c.id);
+    setCustomerCode(c.customer_code ? String(c.customer_code) : '');
+    setCustomerName(c.name || '');
+    setCustomerPhone(c.phone === '9999999999' ? '' : c.phone || '');
+    setCustomerEmail(c.email || '');
+    setCustomerAddress(c.address || c.village_address || '');
+    setOldDues(Number(c.running_due_balance ?? c.khata_balance ?? 0));
+    setPriorLdt(c.last_deposit_date || null);
+    setCustomerSearch('');
+    setShowDropdown(false);
+    setLastSaved(null);
+    setSaveSuccess(null);
   };
 
-  const addItem = (type: 'gold' | 'silver' = 'gold') => {
-    const defaultRate = type === 'silver' ? (rates?.silver_1g || 89) : (rates?.gold_22k_10g ? Math.round(rates.gold_22k_10g / 10) : 6680);
-    const defaultMaking = type === 'silver' ? 150 : 500;
-    const defaultWeight = type === 'silver' ? 50 : 8;
+  const clearCustomerSelection = () => {
+    setCustomerId(null);
+    setCustomerCode('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerEmail('');
+    setCustomerAddress('');
+    setOldDues(0);
+    setPriorLdt(null);
+  };
 
-    const newItem: MemoItem = {
-      id: `item_${Date.now()}`,
-      name: type === 'silver' ? 'Silver Coin (चांदी का सिक्का)' : 'Gold Ornament (स्वर्ण आभूषण)',
-      purity: type === 'silver' ? '999 Fine' : '22K (916)',
-      huid: '',
-      gross_weight: defaultWeight,
-      net_weight: defaultWeight,
-      metal_rate: defaultRate,
-      metal_value: Math.round(defaultWeight * defaultRate),
-      making_charge_type: type === 'silver' ? 'flat' : 'per_gram',
-      making_charge_rate: defaultMaking,
-      making_charge_total: type === 'silver' ? defaultMaking : Math.round(defaultWeight * defaultMaking),
-      total_price: Math.round(defaultWeight * defaultRate) + (type === 'silver' ? defaultMaking : Math.round(defaultWeight * defaultMaking)),
-    };
-    setItems([...items, newItem]);
+  // Recalculate single 8-column line item
+  const updateItem = (index: number, patch: Partial<BuilderItem>) => {
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== index) return it;
+        const next: BuilderItem = { ...it, ...patch };
+
+        // Auto-sync net_wt when gross_wt or less_wt changes (unless net_wt explicitly edited)
+        if ('gross_wt' in patch || 'less_wt' in patch) {
+          next.net_wt = Number((Number(next.gross_wt || 0) - Number(next.less_wt || 0)).toFixed(3));
+        }
+
+        // Recalculate making charge unless making_charge directly edited
+        if (!('making_charge' in patch)) {
+          if (next.making_charge_type === 'per_gram') {
+            next.making_charge = Number(
+              (Math.abs(Number(next.net_wt || 0)) * Number(next.making_charge_rate || 0)).toFixed(2)
+            );
+          } else {
+            next.making_charge = Number(Number(next.making_charge_rate || 0).toFixed(2));
+          }
+        } else {
+          // Direct flat edit updates making_charge_rate if flat
+          if (next.making_charge_type === 'flat') {
+            next.making_charge_rate = Number(next.making_charge || 0);
+          }
+        }
+
+        // Auto-update amount unless manual override is toggled on
+        if (!next.manual_amount_override && !('amount' in patch)) {
+          const netVal = Number(next.net_wt || 0) * Number(next.rate || 0);
+          const signMaking =
+            Number(next.net_wt || 0) < 0 ? -Math.abs(Number(next.making_charge || 0)) : Number(next.making_charge || 0);
+          next.amount = Number((netVal + signMaking).toFixed(2));
+        }
+
+        return next;
+      })
+    );
+  };
+
+  const addItem = (preset: 'gold' | 'silver' | 'deduction') => {
+    const g22 = rates?.gold_22k_10g ? Math.round(Number(rates.gold_22k_10g) / 10) : 0;
+    const s1g = rates?.silver_1g ? Number(rates.silver_1g) : 0;
+
+    const nextSr = items.length + 1;
+    const item = createEmptyItem(nextSr, preset === 'silver' ? s1g : g22);
+    if (preset === 'silver') {
+      item.purity = '925 Silver';
+    } else if (preset === 'deduction') {
+      item.description = 'Old Gold / Deduction';
+      item.purity = 'Old Metal';
+      item.pcs = 1;
+      item.gross_wt = 0;
+      item.net_wt = 0;
+    }
+    setItems([...items, item]);
   };
 
   const removeItem = (index: number) => {
     if (items.length <= 1) {
-      alert('कम से कम एक आभूषण होना आवश्यक है (At least 1 item is required)');
+      alert('कम से कम एक पंक्ति होना आवश्यक है (At least 1 row is required)');
       return;
     }
-    setItems(items.filter((_, i) => i !== index));
+    const filtered = items
+      .filter((_, i) => i !== index)
+      .map((it, idx) => ({ ...it, sr_no: idx + 1 }));
+    setItems(filtered);
   };
 
-  // Clear Form for New Bill
+  // Reset form for fresh bill (Zero dummy data)
   const handleClearForm = () => {
-    setCustomerName('');
-    setCustomerPhone('');
-    setCustomerAddress('');
-    setPaidAmount(0);
-    setDiscount(0);
-    setHasExchange(false);
+    clearCustomerSelection();
+    const g22 = rates?.gold_22k_10g ? Math.round(Number(rates.gold_22k_10g) / 10) : 0;
+    setItems([createEmptyItem(1, g22)]);
+    setDiscountAmount(0);
+    setApplyGst(false);
+    setManualRoundOff(false);
+    setCustomRoundOff(0);
+    setAmountReceived(0);
+    setManualDuesOverride(false);
+    setCustomFinalDues(0);
     setNotes('');
     setSaveSuccess(null);
-    setItems([
-      {
-        id: `item_${Date.now()}`,
-        name: '22K Gold Ornament (स्वर्ण आभूषण)',
-        purity: '22K (916)',
-        huid: '',
-        gross_weight: 10,
-        net_weight: 10,
-        metal_rate: rates?.gold_22k_10g ? Math.round(rates.gold_22k_10g / 10) : 6680,
-        metal_value: (rates?.gold_22k_10g ? Math.round(rates.gold_22k_10g / 10) : 6680) * 10,
-        making_charge_type: 'per_gram',
-        making_charge_rate: 550,
-        making_charge_total: 5500,
-        total_price: 72300,
-      },
-    ]);
-    const year = new Date().getFullYear();
-    setBillNumber(`AJ-${year}-${Math.floor(100 + Math.random() * 900)}`);
+    setLastSaved(null);
+    setBillDate(new Date().toISOString().split('T')[0]);
+    setBillTime(formatTimeHHMMSS(new Date()));
+
+    fetch('/api/receipts?nextNumber=1', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((d) => {
+        if (d?.nextNumber) setBillNumber(String(d.nextNumber));
+      })
+      .catch(() => {});
   };
 
-  // Calculations
-  const totalMetalValue = items.reduce((sum, it) => sum + Math.round(it.net_weight * it.metal_rate), 0);
-  const totalMakingCharges = items.reduce((sum, it) => sum + it.making_charge_total, 0);
+  // Live Aggregate Calculations
+  const totalGrossWt = Number(items.reduce((s, it) => s + Number(it.gross_wt || 0), 0).toFixed(3));
+  const totalNetWt = Number(items.reduce((s, it) => s + Number(it.net_wt || 0), 0).toFixed(3));
+  const itemsSubtotal = Number(items.reduce((s, it) => s + Number(it.amount || 0), 0).toFixed(2));
 
-  const exchangeCredit = hasExchange
-    ? Math.round(Number(exchangeWeight || 0) * (Number(exchangePurity || 0) / 100) * Number(exchangeRate || 0))
-    : 0;
+  const afterDiscount = Math.max(0, Number((itemsSubtotal - Number(discountAmount || 0)).toFixed(2)));
+  const gstAmount = applyGst ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
+  const rawCurrentBill = afterDiscount + gstAmount;
 
-  const subtotal = Math.max(0, totalMetalValue + totalMakingCharges - exchangeCredit - Number(discount || 0));
-  const gstAmount = applyGst ? Math.round(subtotal * 0.03) : 0;
-  const grandTotal = subtotal + gstAmount;
+  const autoRo = computeAutoRoundOff(rawCurrentBill);
+  const effectiveRoundOff = manualRoundOff ? Number(customRoundOff || 0) : autoRo.roundOff;
+  const currentBillTotal = Number((rawCurrentBill + effectiveRoundOff).toFixed(2));
 
-  const numPaid = Math.max(0, Number(paidAmount || 0));
-  const dueBalance = Math.max(0, grandTotal - numPaid);
-  const changeAmount = numPaid > grandTotal ? numPaid - grandTotal : 0;
+  const combinedTotal = Number((currentBillTotal + Number(oldDues || 0)).toFixed(2));
+  const numReceived = Math.max(0, Number(amountReceived || 0));
+  const autoFinalDues = Number(Math.max(0, combinedTotal - numReceived).toFixed(2));
+  const finalDues = manualDuesOverride ? Number(customFinalDues || 0) : autoFinalDues;
+  const isManualDuesDivergent = manualDuesOverride && Math.abs(finalDues - autoFinalDues) > 0.01;
+  const effectiveLdt = numReceived > 0 ? billDate : priorLdt;
+  const amountInWords = amountInWordsIndian(currentBillTotal);
 
-  // Save to Database Helper
+  const livePreviewReceipt = {
+    memo_type: memoType,
+    receipt_number: billNumber || '1',
+    issued_date: billDate,
+    issued_time: billTime,
+    customer_name: customerName,
+    customer_code: customerCode ? Number(customerCode) : null,
+    customer_phone: customerPhone,
+    customer_email: customerEmail,
+    customer_address: customerAddress,
+    total_gross_wt: totalGrossWt,
+    total_net_wt: totalNetWt,
+    items_subtotal: itemsSubtotal,
+    discount_amount: discountAmount,
+    round_off: effectiveRoundOff,
+    apply_gst: applyGst,
+    gst_amount: gstAmount,
+    current_bill_total: currentBillTotal,
+    old_dues: oldDues,
+    combined_total: combinedTotal,
+    amount_received: numReceived,
+    last_deposit_date: effectiveLdt,
+    final_dues: finalDues,
+    manual_dues_override: manualDuesOverride,
+    amount_in_words: amountInWords,
+    payment_mode: paymentMode,
+    notes,
+  };
+
+  // Save atomically to Neon/Postgres
   const saveBillToDatabase = async () => {
     if (!customerName.trim()) {
-      alert('कृपया ग्राहक का नाम लिखें (Please enter Customer Name)');
+      alert('कृपया ग्राहक का नाम दर्ज करें (Please enter Customer Name)');
+      return null;
+    }
+    const validItems = items.filter((it) => it.description.trim().length > 0);
+    if (validItems.length === 0) {
+      alert('कृपया कम से कम एक आभूषण विवरण दर्ज करें (Enter at least one ornament description)');
       return null;
     }
 
     const payload = {
+      customer_id: customerId,
+      customer_code: customerCode ? Number(customerCode) : undefined,
       customer_name: customerName.trim(),
       customer_phone: customerPhone.trim() || '9999999999',
-      customer_address: customerAddress.trim() || 'नौबतपुर',
-      items: items.map((it) => ({
-        ...it,
-        metal_value: Math.round(it.net_weight * it.metal_rate),
-      })),
-      exchange: hasExchange
-        ? {
-            description: exchangeDesc,
-            gross_weight: Number(exchangeWeight),
-            melting_purity_percent: Number(exchangePurity),
-            rate_per_gram: Number(exchangeRate),
-            credit_amount: exchangeCredit,
-          }
-        : null,
-      discount: Number(discount || 0),
-      paid_amount: Math.min(grandTotal, numPaid),
+      customer_email: customerEmail.trim() || null,
+      customer_address: customerAddress.trim() || 'Naubatpur',
+      memo_type: memoType,
+      receipt_number: billNumber.trim() || undefined,
+      issued_date: billDate,
+      issued_time: billTime,
+      items: validItems,
+      discount_amount: Number(discountAmount || 0),
+      round_off: effectiveRoundOff,
+      apply_gst: applyGst,
+      old_dues: Number(oldDues || 0),
+      amount_received: numReceived,
+      final_dues: finalDues,
+      manual_dues_override: manualDuesOverride,
       payment_mode: paymentMode,
-      notes: notes || undefined,
+      notes: notes.trim() || null,
     };
 
     const res = await fetch('/api/receipts', {
@@ -238,23 +366,36 @@ export default function CashMemoBuilderPage() {
     });
 
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Failed to save bill');
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to save receipt');
     }
 
     const saved = await res.json();
     setLastSaved(saved);
-    setSaveSuccess(`रसीद #${saved.receipt_number} सुरक्षित सहेजी गई!`);
+    setBillNumber(saved.receipt_number);
+    if (saved.customer_code) setCustomerCode(String(saved.customer_code));
+    if (saved.customer_id) setCustomerId(saved.customer_id);
+    setSaveSuccess(`${saved.memo_type} #${saved.receipt_number} सुरक्षित सहेजा गया!`);
     return saved;
   };
 
-  // Action: Export PDF
+  const handleSaveOnly = async () => {
+    setSaving(true);
+    try {
+      await saveBillToDatabase();
+    } catch (err: any) {
+      alert(err.message || 'सहेजने में त्रुटि हुई');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleExportPdf = async () => {
     setSaving(true);
     try {
-      const saved = await saveBillToDatabase();
+      const saved = lastSaved || (await saveBillToDatabase());
       if (!saved) return;
-      const filename = `${billNumber || saved.receipt_number}_${customerName || 'Customer'}`;
+      const filename = `${saved.receipt_number}_${customerName || 'Customer'}`;
       await exportElementToPdf('jewelleryMemo', filename);
     } catch (err: any) {
       alert(err.message || 'PDF बनाने में त्रुटि हुई');
@@ -263,12 +404,12 @@ export default function CashMemoBuilderPage() {
     }
   };
 
-  // Action: Print Bill
   const handlePrint = async () => {
     setSaving(true);
     try {
-      await saveBillToDatabase();
-      window.print();
+      const saved = lastSaved || (await saveBillToDatabase());
+      if (!saved) return;
+      setTimeout(() => window.print(), 120);
     } catch (err: any) {
       alert(err.message || 'प्रिंट करने में त्रुटि हुई');
     } finally {
@@ -276,795 +417,762 @@ export default function CashMemoBuilderPage() {
     }
   };
 
+  const handleWhatsApp = async () => {
+    setSaving(true);
+    try {
+      const saved = lastSaved || (await saveBillToDatabase());
+      if (!saved) return;
+      await shareBillOnWhatsApp({
+        receipt: saved,
+        items: saved.items || items,
+        shop,
+        elementId: 'jewelleryMemo',
+        overridePhone: customerPhone,
+        onToast: (msg) => alert(msg),
+      });
+    } catch (err: any) {
+      alert(err.message || 'WhatsApp शेयर त्रुटि');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEmail = async () => {
+    setSaving(true);
+    try {
+      const saved = lastSaved || (await saveBillToDatabase());
+      if (!saved) return;
+      const emailToUse =
+        customerEmail.trim() ||
+        prompt('ग्राहक का ईमेल पता दर्ज करें (Enter customer email):', '') ||
+        '';
+      await shareBillViaEmail({
+        receipt: saved,
+        items: saved.items || items,
+        shop,
+        elementId: 'jewelleryMemo',
+        recipientEmail: emailToUse,
+        onToast: (msg) => alert(msg),
+      });
+    } catch (err: any) {
+      alert(err.message || 'Email शेयर त्रुटि');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="flex flex-col w-full pb-20">
-      {/* Top Banner & Fast Actions */}
-      <div className="py-space-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-surface-container-low mb-space-md no-print">
+      {/* Top Action Bar */}
+      <div className="py-space-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-2 border-b border-surface-container-low mb-space-md no-print">
         <div>
           <h1 className="font-headline-md text-headline-md font-bold text-on-surface">
-            नया बिल • Cash Memo Builder
+            कम्प्यूटराइज्ड बिल व खाता • Receipt Builder
           </h1>
           <p className="font-label-sm text-label-sm text-on-surface-variant">
-            Type details, inspect live memo preview, and print or export PDF in one click.
+            8-column item entry, auto khata carryover, live preview, PDF &amp; private /r/[token] share.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={handleClearForm}
-            className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 transition-all"
+            className="px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 transition-all text-xs"
           >
             <span className="material-symbols-outlined text-[16px]">refresh</span>
-            <span>नया बिल (Clear)</span>
+            <span>नया बिल</span>
           </button>
 
           <button
             type="button"
             disabled={saving}
-            onClick={async () => {
-              setSaving(true);
-              try {
-                let currentSaved = lastSaved;
-                if (!currentSaved) {
-                  currentSaved = await saveBillToDatabase();
-                }
-                if (currentSaved) {
-                  await shareBillOnWhatsApp({
-                    receipt: currentSaved,
-                    items,
-                    shop,
-                    elementId: 'jewelleryMemo',
-                    overridePhone: customerPhone,
-                    onToast: (msg) => alert(msg),
-                  });
-                }
-              } catch (err: any) {
-                alert(err.message || 'त्रुटि हुई');
-              } finally {
-                setSaving(false);
-              }
-            }}
-            className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-[#166534]/15 hover:text-[#166534] text-on-surface font-label-sm font-semibold flex items-center gap-1.5 transition-all border border-outline-variant/40"
+            onClick={handleSaveOnly}
+            className="px-3 py-1.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed hover:opacity-90 font-label-sm font-bold flex items-center gap-1 transition-all text-xs shadow-sm"
           >
-            <svg className="w-4 h-4 fill-[#166534] shrink-0" viewBox="0 0 24 24">
-              <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-            </svg>
+            <span className="material-symbols-outlined text-[16px]">save</span>
+            <span>{saving ? 'सहेज रहे...' : 'बिल सहेजें'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleWhatsApp}
+            className="px-2.5 py-1.5 rounded-lg bg-[#166534] text-white hover:bg-[#14532d] font-label-sm font-semibold flex items-center gap-1 transition-all text-xs"
+          >
             <span>WhatsApp</span>
           </button>
 
           <button
             type="button"
             disabled={saving}
+            onClick={handleEmail}
+            className="px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 transition-all text-xs border border-outline-variant/40"
+          >
+            <span className="material-symbols-outlined text-[15px] text-secondary">mail</span>
+            <span>Email</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
             onClick={handleExportPdf}
-            className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary hover:bg-secondary/90 font-label-sm font-semibold flex items-center gap-1 transition-all shadow-sm"
+            className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary hover:bg-secondary/90 font-label-sm font-semibold flex items-center gap-1 transition-all text-xs shadow-sm"
           >
             <span className="material-symbols-outlined text-[16px]">download</span>
-            <span>{saving ? 'सहेज रहे हैं...' : 'PDF डाउनलोड'}</span>
+            <span>PDF</span>
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={handlePrint}
-            className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-sm font-semibold flex items-center gap-1 transition-all"
+            className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-sm font-semibold flex items-center gap-1 transition-all text-xs"
           >
             <span className="material-symbols-outlined text-[16px]">print</span>
-            <span>प्रिंट (Print)</span>
+            <span>प्रिंट</span>
           </button>
         </div>
       </div>
 
-      {saveSuccess && (
+      {/* Save Confirmation Banner */}
+      {saveSuccess && lastSaved && (
         <div className="mb-space-md p-3 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed font-label-md flex flex-wrap items-center justify-between gap-2 no-print shadow-sm">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>{saveSuccess}</span>
+            <span className="font-bold">{saveSuccess}</span>
           </div>
-          <div className="flex items-center gap-2">
-            {lastSaved && (
-              <>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await shareBillOnWhatsApp({
-                      receipt: lastSaved,
-                      items,
-                      shop,
-                      elementId: 'jewelleryMemo',
-                      overridePhone: customerPhone,
-                      onToast: (msg) => alert(msg),
-                    });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container-lowest/80 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                >
-                  <svg className="w-3.5 h-3.5 fill-[#166534] shrink-0" viewBox="0 0 24 24">
-                    <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-                  </svg>
-                  <span>WhatsApp</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await shareBillViaEmail({
-                      receipt: lastSaved,
-                      items,
-                      shop,
-                      elementId: 'jewelleryMemo',
-                      onToast: (msg) => alert(msg),
-                    });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container-lowest/80 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                >
-                  <svg className="w-3.5 h-3.5 fill-current text-secondary shrink-0" viewBox="0 0 24 24">
-                    <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/>
-                  </svg>
-                  <span>Email</span>
-                </button>
-              </>
-            )}
-            <Link href="/receipts" className="underline font-bold text-xs ml-1">
-              रसीद सूची देखें &gt;
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}/r/${lastSaved.public_token}`;
+                navigator.clipboard.writeText(url);
+                alert(`ग्राहक का सुरक्षित लिंक कॉपी हुआ:\n${url}`);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface text-xs font-semibold flex items-center gap-1 shadow-sm"
+            >
+              <span className="material-symbols-outlined text-[15px] text-secondary">link</span>
+              <span>Copy /r/[token]</span>
+            </button>
+            <Link href={`/receipts/${lastSaved.id}`} className="underline font-bold text-xs">
+              रसीद खोलें &gt;
             </Link>
           </div>
         </div>
       )}
 
-      {/* Main 2-Column Responsive Layout: Builder on Left, Live Preview on Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-        {/* LEFT COLUMN: Fast Memo Builder Form */}
-        <div className="lg:col-span-6 space-y-space-md no-print">
-          {/* 1. Header & Customer Card */}
-          <div className="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-low space-y-3">
-            <div className="flex items-center justify-between border-b border-surface-container-low pb-2">
+      {/* 2-Column Workspace: Left Form Builder, Right Live Computerized Voucher */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* LEFT COLUMN */}
+        <div className="xl:col-span-6 space-y-4 no-print">
+          {/* 1. Document Type, Date, Time & Sr. No. */}
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container-low pb-2">
               <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[18px] text-secondary">person</span>
-                ग्राहक विवरण (Customer Info)
+                <span className="material-symbols-outlined text-[18px] text-secondary">receipt_long</span>
+                मेमो प्रकार व विवरण (Memo Header)
               </span>
-              <span className="font-mono text-xs font-bold text-secondary bg-surface-container px-2 py-0.5 rounded">
-                {billNumber}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-label-sm text-outline mb-1">ग्राहक का नाम (Customer Name) *</label>
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="उदा. रामेश्वर प्रसाद / Rameshwar Prasad"
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg text-sm text-on-surface font-medium border border-transparent focus:border-secondary focus:outline-none"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block font-label-sm text-outline mb-1">मोबाइल नंबर (Phone)</label>
-                <input
-                  type="tel"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="उदा. 9835214789"
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg text-sm text-on-surface border border-transparent focus:border-secondary focus:outline-none"
-                />
+              <div className="flex rounded-lg bg-surface-container p-0.5 gap-0.5">
+                {(['ROUGH ESTIMATE', 'CREDIT MEMO', 'CASH MEMO'] as MemoType[]).map((mt) => (
+                  <button
+                    key={mt}
+                    type="button"
+                    onClick={() => setMemoType(mt)}
+                    className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all ${
+                      memoType === mt
+                        ? 'bg-secondary text-on-secondary shadow-sm'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {mt}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block font-label-sm text-outline mb-1">पता / गाँव (Village/Address)</label>
+                <label className="block text-[11px] text-outline mb-0.5">Sr. No. / Memo No.</label>
                 <input
                   type="text"
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                  placeholder="उदा. नौबतपुर बाज़ार / Naubatpur"
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg text-sm text-on-surface border border-transparent focus:border-secondary focus:outline-none"
+                  value={billNumber}
+                  onChange={(e) => setBillNumber(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono font-bold text-secondary border border-surface-container focus:border-secondary focus:outline-none"
                 />
               </div>
-
               <div>
-                <label className="block font-label-sm text-outline mb-1">रसीद दिनांक (Date)</label>
+                <label className="block text-[11px] text-outline mb-0.5">Date ({formatDateDDMMYYYY(billDate)})</label>
                 <input
                   type="date"
                   value={billDate}
                   onChange={(e) => setBillDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-lg text-sm text-on-surface border border-transparent focus:border-secondary focus:outline-none"
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-outline mb-0.5">Time (HH:MM:SS)</label>
+                <input
+                  type="text"
+                  value={billTime}
+                  onChange={(e) => setBillTime(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* 2. Item Rows */}
-          <div className="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-low space-y-3">
+          {/* 2. Customer Search & Khata Identifier Block */}
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
             <div className="flex items-center justify-between border-b border-surface-container-low pb-2">
               <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[18px] text-secondary">diamond</span>
-                आभूषण सूची (Ornament Items)
+                <span className="material-symbols-outlined text-[18px] text-secondary">person_search</span>
+                ग्राहक व खाता पहचान (Customer &amp; Khata)
               </span>
+              {customerId && (
+                <button
+                  type="button"
+                  onClick={clearCustomerSelection}
+                  className="text-[11px] text-error font-semibold hover:underline"
+                >
+                  नए ग्राहक चुनें (Clear)
+                </button>
+              )}
+            </div>
 
-              <div className="flex gap-1.5">
+            {/* Search Existing Customer */}
+            <div className="relative">
+              <span className="material-symbols-outlined absolute left-2.5 top-2 text-[17px] text-outline">search</span>
+              <input
+                type="text"
+                value={customerSearch}
+                onFocus={() => setShowDropdown(true)}
+                onChange={(e) => {
+                  setCustomerSearch(e.target.value);
+                  setShowDropdown(true);
+                }}
+                placeholder="पुराने ग्राहक खोजें (नाम, कोड जैसे 1001, मोबाइल)..."
+                className="w-full pl-8 pr-3 py-1.5 bg-surface-container-low rounded-lg text-xs text-on-surface border border-outline-variant/50 focus:border-secondary focus:outline-none"
+              />
+              {showDropdown && customerResults.length > 0 && (
+                <div className="absolute z-30 left-0 right-0 mt-1 bg-surface-container-lowest rounded-xl shadow-xl border border-surface-container max-h-48 overflow-y-auto divide-y divide-surface-container-low">
+                  {customerResults.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => selectExistingCustomer(c)}
+                      className="w-full text-left px-3 py-2 hover:bg-surface-container-low flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <span className="font-bold text-on-surface">{c.name}</span>
+                        {c.customer_code && (
+                          <span className="ml-1 font-mono text-secondary font-bold">[{c.customer_code}]</span>
+                        )}
+                        <span className="block text-[11px] text-outline">
+                          {c.phone} • {c.address || c.village_address}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className={`font-mono font-bold ${Number(c.running_due_balance || 0) > 0 ? 'text-error' : 'text-emerald-700'}`}>
+                          Due: ₹{Number(c.running_due_balance || 0).toLocaleString('en-IN')}
+                        </span>
+                        {c.last_deposit_date && (
+                          <span className="block text-[10px] text-outline">
+                            LDT: {formatDateDDMMYYYY(c.last_deposit_date)}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-12 gap-2.5">
+              <div className="col-span-8">
+                <label className="block text-[11px] text-outline mb-0.5">ग्राहक नाम (Customer Name) *</label>
+                <input
+                  type="text"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="जैसे MANISH JI"
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-semibold text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
+                />
+              </div>
+              <div className="col-span-4">
+                <label className="block text-[11px] text-outline mb-0.5">Code (Auto/Edit)</label>
+                <input
+                  type="number"
+                  value={customerCode}
+                  onChange={(e) => setCustomerCode(e.target.value)}
+                  placeholder="Auto"
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono font-bold text-secondary border border-surface-container focus:border-secondary focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-outline mb-0.5">मोबाइल नंबर (Phone +91)</label>
+                <input
+                  type="tel"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="10-digit mobile"
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-outline mb-0.5">ईमेल (Optional, PDF Email)</label>
+                <input
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="customer@email.com"
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-outline mb-0.5">पता (Village / Town / District)</label>
+              <input
+                type="text"
+                value={customerAddress}
+                onChange={(e) => setCustomerAddress(e.target.value)}
+                placeholder="जैसे Naubatpur, Patna, Bihar"
+                className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* 3. 8-Column Ornament Items Builder */}
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container-low pb-2">
+              <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[18px] text-secondary">diamond</span>
+                8-कॉलम आभूषण तालिका (Items)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => addItem('gold')}
-                  className="px-2.5 py-1 rounded-md bg-secondary-container/40 text-on-secondary-fixed-variant font-label-sm font-semibold hover:bg-secondary-container/60 transition-all text-xs flex items-center gap-0.5"
+                  className="px-2 py-1 rounded bg-secondary-container/40 text-on-secondary-fixed-variant text-xs font-bold hover:bg-secondary-container/70"
                 >
-                  <span className="material-symbols-outlined text-[14px]">add</span> सोना
+                  + Gold
                 </button>
                 <button
                   type="button"
                   onClick={() => addItem('silver')}
-                  className="px-2.5 py-1 rounded-md bg-surface-container text-on-surface font-label-sm font-semibold hover:bg-surface-container-high transition-all text-xs flex items-center gap-0.5"
+                  className="px-2 py-1 rounded bg-surface-container text-on-surface text-xs font-bold hover:bg-surface-container-high"
                 >
-                  <span className="material-symbols-outlined text-[14px]">add</span> चांदी
+                  + Silver
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addItem('deduction')}
+                  className="px-2 py-1 rounded bg-error-container/20 text-error text-xs font-bold hover:bg-error-container/30"
+                >
+                  + Return/Less
                 </button>
               </div>
             </div>
 
-            {/* List of item rows */}
             <div className="space-y-3">
               {items.map((item, idx) => (
-                <div key={item.id} className="p-3 rounded-lg bg-surface-container-low border border-surface-container space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-label-sm font-bold text-secondary text-xs">आभूषण #{idx + 1}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeItem(idx)}
-                      className="text-error hover:bg-error-container/20 p-1 rounded transition-colors text-xs flex items-center"
-                      title="हटाएं"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">delete</span>
-                    </button>
+                <div
+                  key={item.id}
+                  className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-secondary">Sr. No. {item.sr_no}</span>
+                    <div className="flex items-center gap-2">
+                      <label className="flex items-center gap-1 text-[10px] text-outline cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.manual_amount_override}
+                          onChange={(e) =>
+                            updateItem(idx, { manual_amount_override: e.target.checked })
+                          }
+                        />
+                        <span>Manual Amount</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(idx)}
+                        className="text-error hover:bg-error-container/20 p-1 rounded"
+                        title="Remove row"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">delete</span>
+                      </button>
+                    </div>
                   </div>
 
+                  {/* Description, Purity, HUID, Pcs */}
                   <div className="grid grid-cols-12 gap-2">
-                    <div className="col-span-7">
-                      <label className="block text-[11px] text-outline mb-0.5">विवरण (Description)</label>
+                    <div className="col-span-5">
+                      <label className="block text-[10px] text-outline mb-0.5">Description *</label>
                       <input
                         type="text"
-                        value={item.name}
-                        onChange={(e) => updateItem(idx, 'name', e.target.value)}
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-sm text-on-surface"
+                        value={item.description}
+                        onChange={(e) => updateItem(idx, { description: e.target.value })}
+                        placeholder="22K Gold Ring / Payal"
+                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs text-on-surface"
                       />
                     </div>
-                    <div className="col-span-5">
-                      <label className="block text-[11px] text-outline mb-0.5">शुद्धता (Purity)</label>
+                    <div className="col-span-3">
+                      <label className="block text-[10px] text-outline mb-0.5">Purity</label>
                       <select
                         value={item.purity}
-                        onChange={(e) => updateItem(idx, 'purity', e.target.value)}
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-sm text-on-surface"
+                        onChange={(e) => updateItem(idx, { purity: e.target.value })}
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs text-on-surface"
                       >
                         <option value="22K (916)">22K (916)</option>
                         <option value="24K (999)">24K (999)</option>
                         <option value="18K (750)">18K (750)</option>
                         <option value="999 Fine">999 Fine</option>
                         <option value="925 Silver">925 Silver</option>
+                        <option value="Old Metal">Old Metal</option>
                       </select>
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-[10px] text-outline mb-0.5">HUID</label>
+                      <input
+                        type="text"
+                        value={item.huid}
+                        onChange={(e) => updateItem(idx, { huid: e.target.value })}
+                        placeholder="Optional"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-[10px] text-outline mb-0.5">Pcs</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={item.pcs}
+                        onChange={(e) => updateItem(idx, { pcs: Number(e.target.value) })}
+                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
+                      />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2">
+                  {/* Gross Wt, Less Wt, Net Wt, Rate, Making, Amount */}
+                  <div className="grid grid-cols-6 gap-1.5">
                     <div>
-                      <label className="block text-[11px] text-outline mb-0.5">वज़न (g)</label>
+                      <label className="block text-[10px] text-outline mb-0.5">Gross Wt</label>
                       <input
                         type="number"
                         step="0.001"
-                        value={item.gross_weight || ''}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          updateItem(idx, 'gross_weight', val);
-                          updateItem(idx, 'net_weight', val);
-                        }}
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-sm font-numeric-table font-semibold text-on-surface"
+                        value={item.gross_wt === 0 ? '' : item.gross_wt}
+                        onChange={(e) =>
+                          updateItem(idx, { gross_wt: e.target.value === '' ? 0 : Number(e.target.value) })
+                        }
+                        placeholder="0.000"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-outline mb-0.5">भाव (₹/g)</label>
+                      <label className="block text-[10px] text-outline mb-0.5">Less Wt</label>
                       <input
                         type="number"
-                        value={item.metal_rate || ''}
-                        onChange={(e) => updateItem(idx, 'metal_rate', Number(e.target.value))}
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-sm font-numeric-table font-semibold text-on-surface"
+                        step="0.001"
+                        value={item.less_wt === 0 ? '' : item.less_wt}
+                        onChange={(e) =>
+                          updateItem(idx, { less_wt: e.target.value === '' ? 0 : Number(e.target.value) })
+                        }
+                        placeholder="0.000"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-outline mb-0.5">Net Wt</label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={item.net_wt === 0 ? '' : item.net_wt}
+                        onChange={(e) =>
+                          updateItem(idx, { net_wt: e.target.value === '' ? 0 : Number(e.target.value) })
+                        }
+                        placeholder="0.000"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-outline mb-0.5">Rate ₹/g</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={item.rate === 0 ? '' : item.rate}
+                        onChange={(e) =>
+                          updateItem(idx, { rate: e.target.value === '' ? 0 : Number(e.target.value) })
+                        }
+                        placeholder="0"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
                       />
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[11px] text-outline">मज़दूरी</label>
+                        <label className="text-[10px] text-outline">Making</label>
                         <button
                           type="button"
-                          onClick={() => updateItem(idx, 'making_charge_type', item.making_charge_type === 'flat' ? 'per_gram' : 'flat')}
-                          className="text-[10px] text-secondary font-bold hover:underline"
-                          title="मज़दूरी का प्रकार बदलें (प्रति ग्राम या एकमुश्त)"
+                          onClick={() =>
+                            updateItem(idx, {
+                              making_charge_type:
+                                item.making_charge_type === 'flat' ? 'per_gram' : 'flat',
+                            })
+                          }
+                          className="text-[9px] font-bold text-secondary hover:underline"
                         >
-                          {item.making_charge_type === 'flat' ? 'एकमुश्त' : '₹/g'}
+                          {item.making_charge_type === 'flat' ? 'Flat' : '₹/g'}
                         </button>
                       </div>
                       <input
                         type="number"
-                        value={item.making_charge_rate || ''}
-                        onChange={(e) => updateItem(idx, 'making_charge_rate', Number(e.target.value))}
-                        placeholder={item.making_charge_type === 'flat' ? 'कुल ₹' : '₹/g'}
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-sm font-numeric-table text-on-surface"
+                        step="any"
+                        value={item.making_charge_rate === 0 ? '' : item.making_charge_rate}
+                        onChange={(e) =>
+                          updateItem(idx, {
+                            making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder={item.making_charge_type === 'flat' ? 'Flat ₹' : '₹/g'}
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-outline mb-0.5">कुल (₹)</label>
-                      <div className="px-2 py-1.5 bg-surface-container rounded text-sm font-numeric-table font-bold text-on-surface text-right">
-                        ₹{item.total_price.toLocaleString('en-IN')}
-                      </div>
+                      <label className="block text-[10px] text-outline mb-0.5">Amount ₹</label>
+                      <input
+                        type="number"
+                        step="any"
+                        readOnly={!item.manual_amount_override}
+                        value={item.amount}
+                        onChange={(e) =>
+                          updateItem(idx, { amount: e.target.value === '' ? 0 : Number(e.target.value) })
+                        }
+                        className={`w-full px-1.5 py-1.5 rounded text-xs font-mono font-bold text-right ${
+                          item.manual_amount_override
+                            ? 'bg-surface-container-lowest border border-secondary text-on-surface'
+                            : 'bg-surface-container text-on-surface'
+                        }`}
+                      />
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
 
-          {/* 3. Old Gold Exchange & Adjustments */}
-          <div className="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-low space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[18px] text-secondary">currency_exchange</span>
-                पुराना सोना वापसी (Old Gold Return)
-              </span>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasExchange}
-                  onChange={(e) => setHasExchange(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-10 h-5 bg-surface-container-high peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-secondary"></div>
-              </label>
+            {/* Live Item Weight & Subtotal Strip */}
+            <div className="p-2.5 rounded-lg bg-surface-container flex flex-wrap justify-between items-center text-xs font-semibold">
+              <span>Total Gross: <strong className="font-mono">{totalGrossWt.toFixed(3)}g</strong></span>
+              <span>Total Net: <strong className="font-mono text-secondary">{totalNetWt.toFixed(3)}g</strong></span>
+              <span>Items Subtotal: <strong className="font-mono">₹{itemsSubtotal.toLocaleString('en-IN')}</strong></span>
             </div>
-
-            {hasExchange && (
-              <div className="p-3 bg-error-container/10 border border-error-container/30 rounded-lg space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-outline mb-0.5">वज़न (g)</label>
-                    <input
-                      type="number"
-                      step="0.001"
-                      value={exchangeWeight || ''}
-                      onChange={(e) => setExchangeWeight(Number(e.target.value))}
-                      className="w-full px-2 py-1 bg-surface-container-lowest rounded text-sm text-on-surface"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-outline mb-0.5">शुद्धता (%)</label>
-                    <input
-                      type="number"
-                      value={exchangePurity || ''}
-                      onChange={(e) => setExchangePurity(Number(e.target.value))}
-                      className="w-full px-2 py-1 bg-surface-container-lowest rounded text-sm text-on-surface"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-outline mb-0.5">भाव (₹/g)</label>
-                    <input
-                      type="number"
-                      value={exchangeRate || ''}
-                      onChange={(e) => setExchangeRate(Number(e.target.value))}
-                      className="w-full px-2 py-1 bg-surface-container-lowest rounded text-sm text-on-surface"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-between items-center text-error font-semibold text-xs pt-1">
-                  <span>कटौती राशि (Credit):</span>
-                  <span className="font-numeric-table font-bold text-sm">-₹{exchangeCredit.toLocaleString('en-IN')}</span>
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* 4. Totals, GST, Paid & Balance */}
-          <div className="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-low space-y-3">
+          {/* 4. Discount, Round-Off, GST & 4-Metric Khata Dues Block */}
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
             <div className="flex items-center justify-between border-b border-surface-container-low pb-2">
-              <span className="font-title-sm font-semibold text-on-surface">भुगतान व बिल योग (Total & Paid)</span>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-outline">GST 3%:</span>
-                <button
-                  type="button"
-                  onClick={() => setApplyGst(!applyGst)}
-                  className={`px-2 py-0.5 rounded font-bold text-xs transition-all ${
-                    applyGst ? 'bg-secondary text-on-secondary' : 'bg-surface-container text-on-surface-variant'
-                  }`}
-                >
-                  {applyGst ? 'लागू (+3%)' : 'शामिल (0%)'}
-                </button>
-              </div>
+              <span className="font-title-sm font-semibold text-on-surface">
+                बिल योग व 4-मीट्रिक खाता बकाया (Bill &amp; Khata Settlement)
+              </span>
+              <button
+                type="button"
+                onClick={() => setApplyGst(!applyGst)}
+                className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all ${
+                  applyGst ? 'bg-secondary text-on-secondary' : 'bg-surface-container text-on-surface-variant'
+                }`}
+              >
+                {applyGst ? 'GST 3% ON' : 'GST 0% (Off)'}
+              </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            {/* Discount, Round-Off & Payment Mode */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs text-outline mb-1">विशेष छूट (Discount ₹)</label>
+                <label className="block text-[11px] text-outline mb-0.5">Discount (₹)</label>
                 <input
                   type="number"
-                  value={discount || ''}
-                  onChange={(e) => setDiscount(Number(e.target.value))}
+                  step="any"
+                  value={discountAmount === 0 ? '' : discountAmount}
+                  onChange={(e) => setDiscountAmount(e.target.value === '' ? 0 : Number(e.target.value))}
                   placeholder="0"
-                  className="w-full px-3 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface"
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono text-on-surface"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-outline mb-1">भुगतान माध्यम (Mode)</label>
-                <select
-                  value={paymentMode}
-                  onChange={(e) => setPaymentMode(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface"
-                >
-                  <option value="Cash">रोकड़ (Cash)</option>
-                  <option value="UPI">UPI / QR कोड</option>
-                  <option value="Card">कार्ड (Card)</option>
-                  <option value="Bank">बैंक RTGS/NEFT</option>
-                </select>
-              </div>
-            </div>
-
-            {/* 2-Way Synchronized Payment Inputs: Paid Amount & Due Amount */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              {/* Option A: Fill Paid Amount */}
-              <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container">
-                <div className="flex justify-between items-center mb-1">
-                  <label className="text-xs font-bold text-on-surface flex items-center gap-1">
-                    <span className="material-symbols-outlined text-[16px] text-secondary">payments</span>
-                    <span>प्राप्त राशि (Paid Amount) ₹</span>
-                  </label>
+                <div className="flex items-center justify-between mb-0.5">
+                  <label className="text-[11px] text-outline">R.Off (₹)</label>
                   <button
                     type="button"
-                    onClick={() => setPaidAmount(grandTotal)}
-                    className="text-[11px] text-secondary font-bold hover:underline"
+                    onClick={() => {
+                      if (!manualRoundOff) setCustomRoundOff(autoRo.roundOff);
+                      setManualRoundOff(!manualRoundOff);
+                    }}
+                    className="text-[10px] font-bold text-secondary hover:underline"
                   >
-                    पूरा भुगतान
+                    {manualRoundOff ? 'Auto' : 'Override'}
                   </button>
                 </div>
                 <input
                   type="number"
-                  value={paidAmount === 0 ? '0' : paidAmount || ''}
-                  onChange={(e) => {
-                    const val = e.target.value === '' ? 0 : Number(e.target.value);
-                    setPaidAmount(val);
-                  }}
-                  placeholder="0"
-                  className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg font-numeric-table text-lg font-bold text-on-surface border border-outline-variant focus:outline-none focus:border-secondary"
+                  step="0.01"
+                  readOnly={!manualRoundOff}
+                  value={manualRoundOff ? customRoundOff : autoRo.roundOff}
+                  onChange={(e) => setCustomRoundOff(Number(e.target.value))}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-sm font-mono ${
+                    manualRoundOff
+                      ? 'bg-surface-container-lowest border border-secondary text-on-surface'
+                      : 'bg-surface-container text-on-surface-variant'
+                  }`}
                 />
-                <div className="flex justify-between items-center mt-1 text-[11px] text-outline">
-                  <span>नकद/UPI प्राप्त राशि</span>
-                  {numPaid > 0 && numPaid >= grandTotal && (
-                    <span className="text-on-tertiary-container font-semibold">✓ पूर्ण भुगतान</span>
-                  )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-outline mb-0.5">Payment Mode</label>
+                <select
+                  value={paymentMode}
+                  onChange={(e) => setPaymentMode(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface"
+                >
+                  <option value="CASH">CASH (रोकड़)</option>
+                  <option value="UPI">UPI / QR</option>
+                  <option value="CARD">CARD</option>
+                  <option value="BANK">BANK / RTGS</option>
+                  <option value="MIXED">MIXED</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 4-Metric Settlement Block */}
+            <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-outline mb-0.5">
+                    1. Old Dues (पिछला बकाया ₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={oldDues === 0 ? '0' : oldDues}
+                    onChange={(e) => setOldDues(e.target.value === '' ? 0 : Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 bg-surface-container-lowest rounded-lg text-sm font-mono font-bold text-on-surface border border-surface-container"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-outline mb-0.5">
+                    2. Total (Current Bill + Old Dues)
+                  </label>
+                  <div className="px-2.5 py-1.5 bg-surface-container rounded-lg text-sm font-mono font-bold text-secondary">
+                    ₹{combinedTotal.toLocaleString('en-IN')}
+                  </div>
                 </div>
               </div>
 
-              {/* Option B: Fill Due Amount (बकाया उधार) with Unlock Toggle */}
-              <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container">
-                <div className="flex justify-between items-center mb-1">
-                  <label className="text-xs font-bold text-error flex items-center gap-1">
-                    <span className="material-symbols-outlined text-[16px]">pending_actions</span>
-                    <span>बकाया उधार (Due Amount) ₹</span>
-                  </label>
-                  <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div className="flex justify-between items-center mb-0.5">
+                    <label className="text-[11px] font-bold text-emerald-800">
+                      3. Amount Received (₹)
+                    </label>
                     <button
                       type="button"
-                      onClick={() => setIsDueLocked(!isDueLocked)}
-                      className={`text-[10px] font-bold flex items-center gap-0.5 px-1.5 py-0.5 rounded transition-all ${
-                        isDueLocked
-                          ? 'text-outline bg-surface-container hover:text-on-surface'
-                          : 'text-error bg-error-container/30'
-                      }`}
-                      title={isDueLocked ? 'बकाया राशि मैन्युअल बदलने के लिए अनलॉक करें' : 'ऑटो-कैलकुलेशन लॉक करें'}
+                      onClick={() => {
+                        setAmountReceived(combinedTotal);
+                        setManualDuesOverride(false);
+                      }}
+                      className="text-[10px] font-bold text-secondary hover:underline"
                     >
-                      <span className="material-symbols-outlined text-[12px]">
-                        {isDueLocked ? 'lock' : 'lock_open'}
-                      </span>
-                      <span>{isDueLocked ? 'अनलॉक' : 'लॉक'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaidAmount(0)}
-                      className="text-[11px] text-error font-bold hover:underline"
-                    >
-                      पूरा उधार
+                      Full Paid (₹{combinedTotal.toLocaleString('en-IN')})
                     </button>
                   </div>
+                  <input
+                    type="number"
+                    step="any"
+                    value={amountReceived === 0 ? '' : amountReceived}
+                    onChange={(e) =>
+                      setAmountReceived(e.target.value === '' ? 0 : Number(e.target.value))
+                    }
+                    placeholder="0"
+                    className="w-full px-2.5 py-2 bg-surface-container-lowest rounded-lg text-base font-mono font-bold text-emerald-800 border border-outline-variant focus:border-secondary focus:outline-none"
+                  />
+                  <span className="text-[10px] text-outline block mt-0.5">
+                    LDT (Last Deposit Date): {effectiveLdt ? formatDateDDMMYYYY(effectiveLdt) : '-'}
+                  </span>
                 </div>
-                <input
-                  type="number"
-                  readOnly={isDueLocked}
-                  value={dueBalance === 0 ? '0' : dueBalance || ''}
-                  onChange={(e) => {
-                    if (isDueLocked) return;
-                    const inputDue = e.target.value === '' ? 0 : Number(e.target.value);
-                    const calcPaid = Math.max(0, grandTotal - inputDue);
-                    setPaidAmount(calcPaid);
-                  }}
-                  placeholder="0"
-                  className={`w-full px-3 py-2 rounded-lg font-numeric-table text-lg font-bold border transition-all ${
-                    isDueLocked
-                      ? 'bg-surface-container text-error/80 border-transparent cursor-not-allowed'
-                      : 'bg-surface-container-lowest text-error border-error/50 focus:outline-none focus:border-error ring-1 ring-error/20'
-                  }`}
-                />
-                <div className="flex justify-between items-center mt-1 text-[11px] text-outline">
-                  <span>{isDueLocked ? 'ऑटो-कैलकुलेटेड (Auto-locked)' : 'मैन्युअल एडिट सक्रिय (Manual override)'}</span>
-                  {dueBalance > 0 && (
-                    <span className="text-error font-semibold">उधार दर्ज होगा</span>
+
+                <div>
+                  <div className="flex justify-between items-center mb-0.5">
+                    <label className="text-[11px] font-bold text-error">
+                      4. Final Dues (₹)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!manualDuesOverride) setCustomFinalDues(autoFinalDues);
+                        setManualDuesOverride(!manualDuesOverride);
+                      }}
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        manualDuesOverride
+                          ? 'bg-error-container/30 text-error'
+                          : 'bg-surface-container text-outline'
+                      }`}
+                    >
+                      {manualDuesOverride ? 'Manual Override ON' : 'Unlock Manual'}
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    readOnly={!manualDuesOverride}
+                    value={manualDuesOverride ? customFinalDues : autoFinalDues}
+                    onChange={(e) => setCustomFinalDues(Number(e.target.value))}
+                    className={`w-full px-2.5 py-2 rounded-lg text-base font-mono font-bold border ${
+                      manualDuesOverride
+                        ? 'bg-surface-container-lowest text-error border-error focus:outline-none'
+                        : 'bg-surface-container text-error/90 border-transparent cursor-not-allowed'
+                    }`}
+                  />
+                  {isManualDuesDivergent && (
+                    <span className="text-[10px] text-amber-700 font-bold block mt-0.5">
+                      ⚠️ Manual Final Dues differs from Total - Received (₹{autoFinalDues.toLocaleString('en-IN')})
+                    </span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Grand Total & Dues Summary Block */}
-            <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-1.5">
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-on-surface-variant">कुल धातु मूल्य:</span>
-                <span className="font-numeric-table font-semibold">₹{totalMetalValue.toLocaleString('en-IN')}</span>
-              </div>
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-on-surface-variant">कुल मज़दूरी:</span>
-                <span className="font-numeric-table font-semibold">₹{totalMakingCharges.toLocaleString('en-IN')}</span>
-              </div>
-              {applyGst && (
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-on-surface-variant">GST @ 3%:</span>
-                  <span className="font-numeric-table font-semibold">₹{gstAmount.toLocaleString('en-IN')}</span>
-                </div>
-              )}
-              <div className="pt-2 border-t border-surface-container-high flex justify-between items-baseline font-bold">
-                <span className="text-base text-on-surface">कुल देय राशि (Grand Total):</span>
-                <span className="text-xl text-secondary font-numeric-table">₹{grandTotal.toLocaleString('en-IN')}</span>
-              </div>
-
-              {dueBalance > 0 && (
-                <div className="flex justify-between items-center text-error font-bold text-sm pt-1">
-                  <span>बकाया उधार (Due Balance):</span>
-                  <span className="font-numeric-table">₹{dueBalance.toLocaleString('en-IN')}</span>
-                </div>
-              )}
-
-              {changeAmount > 0 && (
-                <div className="flex justify-between items-center text-on-tertiary-container font-bold text-sm pt-1">
-                  <span>वापसी (Change to Return):</span>
-                  <span className="font-numeric-table">₹{changeAmount.toLocaleString('en-IN')}</span>
-                </div>
-              )}
+            <div>
+              <label className="block text-[11px] text-outline mb-0.5">Remarks / Notes (Optional)</label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Special instructions or hallmark note..."
+                className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-xs text-on-surface"
+              />
             </div>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Live Stationary Cash Memo Preview */}
-        <div className="lg:col-span-6 w-full print:w-full print:max-w-full">
+        {/* RIGHT COLUMN: Live 8-Column Computerized Receipt Preview */}
+        <div className="xl:col-span-6 w-full print:w-full print:max-w-full">
           <div className="sticky top-20 print:static print:top-0">
             <div className="flex items-center justify-between mb-2 px-1 no-print">
               <span className="font-label-sm font-bold text-secondary uppercase tracking-wider flex items-center gap-1">
                 <span className="material-symbols-outlined text-[16px]">visibility</span>
-                लाइव पर्चा प्रीव्यू (Live Memo Preview)
+                लाइव कम्प्यूटराइज्ड रसीद प्रीव्यू
               </span>
-              <span className="text-xs text-outline">A4 / A5 Print Ready</span>
+              <span className="text-xs text-outline">Single-Page A4 Print / PDF Ready</span>
             </div>
 
-            {/* The Pixel-Accurate Jewellery Stationary Voucher */}
-            <div
+            <JewelleryMemoVoucher
               id="jewelleryMemo"
-              className="bg-surface-container-lowest rounded-xl shadow-lg border border-surface-container-low overflow-hidden text-on-surface"
-            >
-              {/* Top Architectural Decorative Bar */}
-              <div className="h-2 w-full bg-gradient-to-r from-secondary/80 via-secondary-container to-secondary"></div>
-
-              {/* Atelier Masthead Header */}
-              <div className="p-4 bg-surface-container-low text-center flex flex-col items-center border-b border-surface-container">
-                <div className="w-10 h-10 rounded-full bg-secondary text-on-secondary flex items-center justify-center font-bold text-base mb-1 shadow-sm">
-                  AJ
-                </div>
-                <h2 className="font-headline-lg-mobile text-headline-lg-mobile font-bold text-primary tracking-tight">
-                  {shop?.hindi_name || 'अनन्या ज्वेलर्स'}
-                </h2>
-                <p className="font-label-md text-label-md font-bold tracking-widest text-secondary uppercase">
-                  {shop?.name || 'ANANYA JEWELLERS'}
-                </p>
-                <p className="text-xs text-on-surface-variant italic mt-0.5">
-                  Exclusive Gold, Silver & Diamond Jewellery
-                </p>
-
-                <div className="mt-1.5 text-center text-on-surface-variant text-[11px] space-y-0.5">
-                  <p className="font-semibold text-on-surface">Prop: {shop?.proprietor || 'Arun Kumar (अरुण कुमार)'}</p>
-                  <p>{shop?.address || 'Ram Charan Chhatni, Naubatpur, Patna, Bihar - 801109'}</p>
-                  <p className="flex items-center justify-center gap-1">
-                    <span className="material-symbols-outlined text-[11px] text-secondary">call</span>
-                    <span className="font-medium">{shop?.phone || '+91 7488545091'}</span>
-                    <span className="mx-1">•</span>
-                    <span>GSTIN: <span className="font-mono text-on-surface font-semibold">{shop?.gstin || '10AABCA1234F1Z8'}</span></span>
-                  </p>
-                </div>
-
-                {/* BIS Hallmark Accreditation - Fixed Spacing & No Clipped Letters */}
-                <div className="mt-2 inline-block px-3.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed shadow-sm">
-                  <div className="flex items-center justify-center space-x-1.5 whitespace-nowrap">
-                    <span className="text-secondary font-bold text-xs">★</span>
-                    <span className="text-[10px] font-bold tracking-normal uppercase whitespace-nowrap">
-                      GOVT BIS HALLMARK &amp; HUID ACCREDITED RETAILER
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bill Meta Ledger Bar */}
-              <div className="px-4 py-2.5 bg-surface-container grid grid-cols-2 gap-y-1.5 gap-x-4 border-b border-surface-container-high text-xs">
-                <div>
-                  <span className="block text-outline text-[11px]">मेमो संख्या / Cash Memo:</span>
-                  <span className="font-numeric-table font-bold text-on-surface text-sm">{billNumber}</span>
-                </div>
-                <div className="text-right">
-                  <span className="block text-outline text-[11px]">दिनांक / Date:</span>
-                  <span className="font-numeric-table font-medium text-on-surface">{billDate}</span>
-                </div>
-                <div>
-                  <span className="block text-outline text-[11px]">ग्राहक / Customer:</span>
-                  <span className="font-title-sm font-semibold text-on-surface">
-                    {customerName.trim() || 'नकद ग्राहक (Cash Counter)'}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="block text-outline text-[11px]">संपर्क व पता:</span>
-                  <span className="font-numeric-table font-medium text-on-surface">
-                    {customerPhone || '+91 -'}
-                  </span>
-                  <span className="block text-outline truncate text-[10px]">
-                    {customerAddress || 'नौबतपुर'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Itemized Table */}
-              <div className="p-3 bg-surface-container-lowest">
-                <div className="flex items-center justify-between text-on-surface-variant text-[11px] font-semibold border-b border-surface-container pb-1.5 mb-1 px-1">
-                  <span className="w-1/2">विवरण (Description & Purity)</span>
-                  <span className="w-1/4 text-right">वज़न / दर</span>
-                  <span className="w-1/4 text-right">दाम (₹)</span>
-                </div>
-
-                <div className="divide-y divide-surface-container-low text-xs">
-                  {items.map((it, i) => (
-                    <div key={i} className="py-2 px-1 flex items-start justify-between">
-                      <div className="w-1/2">
-                        <div className="font-semibold text-on-surface flex items-center gap-1">
-                          <span>{it.name}</span>
-                          <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-secondary-container text-on-secondary-container">
-                            {it.purity}
-                          </span>
-                        </div>
-                        {it.huid && (
-                          <span className="text-[10px] text-outline block">
-                            HUID: <span className="font-mono text-on-surface font-semibold">{it.huid}</span>
-                          </span>
-                        )}
-                        {it.making_charge_total > 0 && (
-                          <span className="text-[10px] text-outline block">
-                            मज़दूरी: ₹{it.making_charge_total.toLocaleString('en-IN')}
-                            {it.making_charge_type === 'per_gram' ? ` (₹${it.making_charge_rate}/g)` : ' (एकमुश्त)'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="w-1/4 text-right">
-                        <span className="font-numeric-table block text-on-surface">{it.net_weight} g</span>
-                        <span className="font-numeric-table text-[11px] text-outline">@ ₹{it.metal_rate}/g</span>
-                      </div>
-                      <div className="w-1/4 text-right font-numeric-table font-semibold text-on-surface text-sm">
-                        ₹{it.total_price.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {hasExchange && exchangeCredit > 0 && (
-                  <div className="mt-1 pt-1 border-t border-surface-container text-xs flex justify-between items-center text-error px-1">
-                    <div>
-                      <span className="font-semibold block">{exchangeDesc}</span>
-                      <span className="text-[10px]">{exchangeWeight}g • {exchangePurity}% @ ₹{exchangeRate}/g</span>
-                    </div>
-                    <span className="font-numeric-table font-bold">-₹{exchangeCredit.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Financial Totals - Clean Table Row Alignment */}
-              <div className="p-3 bg-surface-container-low border-t border-surface-container text-xs">
-                <table className="w-full border-collapse">
-                  <tbody>
-                    <tr>
-                      <td className="py-0.5 text-on-surface-variant text-left whitespace-nowrap pr-2">
-                        कुल धातु मूल्य:
-                      </td>
-                      <td className="py-0.5 font-numeric-table font-semibold text-right text-on-surface whitespace-nowrap">
-                        ₹{totalMetalValue.toLocaleString('en-IN')}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="py-0.5 text-on-surface-variant text-left whitespace-nowrap pr-2">
-                        कुल मज़दूरी:
-                      </td>
-                      <td className="py-0.5 font-numeric-table font-semibold text-right text-on-surface whitespace-nowrap">
-                        ₹{totalMakingCharges.toLocaleString('en-IN')}
-                      </td>
-                    </tr>
-                    {hasExchange && exchangeCredit > 0 && (
-                      <tr className="text-error">
-                        <td className="py-0.5 text-left whitespace-nowrap pr-2">
-                          पुराना सोना कटौती:
-                        </td>
-                        <td className="py-0.5 font-numeric-table font-semibold text-right whitespace-nowrap">
-                          -₹{exchangeCredit.toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    )}
-                    {Number(discount || 0) > 0 && (
-                      <tr className="text-outline">
-                        <td className="py-0.5 text-left whitespace-nowrap pr-2">
-                          विशेष छूट:
-                        </td>
-                        <td className="py-0.5 font-numeric-table font-semibold text-right whitespace-nowrap">
-                          -₹{Number(discount).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    )}
-                    {applyGst && (
-                      <tr>
-                        <td className="py-0.5 text-on-surface-variant text-left whitespace-nowrap pr-2">
-                          GST @ 3%:
-                        </td>
-                        <td className="py-0.5 font-numeric-table font-semibold text-right text-on-surface whitespace-nowrap">
-                          ₹{gstAmount.toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    )}
-                    <tr className="border-t border-surface-container-high font-bold text-sm">
-                      <td className="pt-1.5 pb-0.5 text-left text-on-surface whitespace-nowrap pr-2">
-                        कुल योग (Grand Total):
-                      </td>
-                      <td className="pt-1.5 pb-0.5 font-numeric-table text-right text-secondary text-base whitespace-nowrap">
-                        ₹{grandTotal.toLocaleString('en-IN')}
-                      </td>
-                    </tr>
-                    <tr className="font-semibold text-on-tertiary-container">
-                      <td className="py-0.5 text-left whitespace-nowrap pr-2">
-                        प्राप्त राशि ({paymentMode}):
-                      </td>
-                      <td className="py-0.5 font-numeric-table text-right whitespace-nowrap">
-                        ₹{numPaid.toLocaleString('en-IN')}
-                      </td>
-                    </tr>
-                    {dueBalance > 0 && (
-                      <tr className="font-bold text-sm text-error">
-                        <td className="pt-1 pb-0.5 text-left whitespace-nowrap pr-2">
-                          बकाया उधार (Balance Due):
-                        </td>
-                        <td className="pt-1 pb-0.5 font-numeric-table text-right text-base whitespace-nowrap">
-                          ₹{dueBalance.toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Terms & Signatures */}
-              <div className="p-3 bg-surface-container-lowest border-t border-surface-container text-[10px] text-outline">
-                <p>1. हॉलमार्क आभूषणों की शुद्धता भारत सरकार के बीआईएस (BIS) मानकों के अनुसार प्रमाणित है।</p>
-                <p>2. यह कंप्यूटर जनित अधिकृत टैक्स चालान/पर्चा है।</p>
-
-                <div className="flex justify-between items-end mt-6 pt-2">
-                  <div className="text-center">
-                    <div className="w-24 border-b border-outline mb-0.5"></div>
-                    <span>ग्राहक हस्ताक्षर</span>
-                  </div>
-                  <div className="text-center">
-                    <div className="w-24 border-b border-outline mb-0.5"></div>
-                    <span className="font-semibold text-on-surface">अनन्या ज्वेलर्स (अधिकृत)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+              shop={shop}
+              receipt={livePreviewReceipt}
+              items={items}
+            />
           </div>
         </div>
       </div>
