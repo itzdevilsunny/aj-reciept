@@ -170,4 +170,22 @@
     font-size: 14px !important;
     margin-bottom: 4px !important;
   }
+
+  /* A5 Half-Page Compact Print Mode */
+  #jewelleryMemo.print-a5,
+  #customerVoucher.print-a5 {
+    max-width: 142mm !important;
+    font-size: 9.5px !important;
+    transform-origin: top center !important;
+  }
+
+  #jewelleryMemo.print-a5 h2,
+  #customerVoucher.print-a5 h2 {
+    font-size: 15px !important;
+  }
+
+  #jewelleryMemo.print-a5 table,
+  #customerVoucher.print-a5 table {
+    font-size: 9px !important;
+  }
 }

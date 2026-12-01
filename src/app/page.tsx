@@ -129,6 +129,7 @@ export default function CashMemoBuilderPage() {
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<any>(null);
+  const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
 
   const getRateForPurity = useCallback(
     (purity: string, currentRates: any = rates): number => {
@@ -1459,7 +1460,25 @@ export default function CashMemoBuilderPage() {
                 <span className="material-symbols-outlined text-[16px]">visibility</span>
                 लाइव कैश मेमो प्रीव्यू
               </span>
-              <span className="text-xs text-outline">Single-Page A4 Print / PDF Ready</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-outline">पेपर साइज़:</span>
+                <div className="flex rounded-md bg-surface-container p-0.5 gap-0.5">
+                  {(['A4', 'A5'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setPrintSize(sz)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        printSize === sz
+                          ? 'bg-secondary text-on-secondary shadow-sm'
+                          : 'text-on-surface-variant'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <JewelleryMemoVoucher
@@ -1467,6 +1486,7 @@ export default function CashMemoBuilderPage() {
               shop={shop}
               receipt={livePreviewReceipt}
               items={items}
+              printSize={printSize}
             />
           </div>
         </div>

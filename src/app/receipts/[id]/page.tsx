@@ -31,6 +31,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
   const [editForm, setEditForm] = useState<any>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -303,6 +304,22 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <div className="flex rounded-lg bg-surface-container p-0.5 gap-0.5">
+            {(['A4', 'A5'] as const).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => setPrintSize(sz)}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  printSize === sz
+                    ? 'bg-secondary text-on-secondary shadow-sm'
+                    : 'text-on-surface-variant'
+                }`}
+              >
+                {sz}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={openEditModal}
@@ -325,7 +342,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
 
       {/* Computerized Jewellery Memo Voucher */}
       <div className="p-space-md max-w-4xl w-full mx-auto print:p-0 print:max-w-full">
-        <JewelleryMemoVoucher id="jewelleryMemo" shop={shop} receipt={receipt} items={items} />
+        <JewelleryMemoVoucher id="jewelleryMemo" shop={shop} receipt={receipt} items={items} printSize={printSize} />
       </div>
 
       {/* Floating Bottom Action Strip */}

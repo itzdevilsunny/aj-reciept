@@ -68,6 +68,15 @@ export default function Header() {
 
         <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <Link
+            href="/register"
+            className="px-2.5 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm font-medium hover:bg-surface-container transition-all flex items-center gap-1"
+            title="दैनिक काउंटर रजिस्टर (Daily Register)"
+          >
+            <span className="material-symbols-outlined text-[16px] text-secondary">analytics</span>
+            <span className="hidden sm:inline">हिसाब</span>
+          </Link>
+
+          <Link
             href="/receipts"
             className="px-2.5 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm font-medium hover:bg-surface-container transition-all flex items-center gap-1"
             title="Saved Bills"

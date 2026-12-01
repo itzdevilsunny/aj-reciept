@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { normalizeIndianPhone } from '@/lib/share-bill';
+import { formatDateDDMMYYYY } from '@/lib/number-to-words';
+import { exportElementToPdf } from '@/lib/pdf-export';
 
 export default function KhataPage() {
   const [customers, setCustomers] = useState<any[]>([]);
@@ -180,15 +183,32 @@ export default function KhataPage() {
                   </div>
 
                   {due > 0 && (
-                    <button
-                      onClick={() => {
-                        setSelectedCust(cust);
-                        setSettleAmount(String(due));
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-sm font-semibold hover:bg-secondary/90 transition-all shadow-sm"
-                    >
-                      जमा लें
-                    </button>
+                    <>
+                      <a
+                        href={(() => {
+                          const p = normalizeIndianPhone(cust.phone);
+                          const code = cust.customer_code ? ` [${cust.customer_code}]` : '';
+                          const ldt = cust.last_deposit_date ? `\nअंतिम जमा (LDT): ${formatDateDDMMYYYY(cust.last_deposit_date)}` : '';
+                          const msg = `Namaste ${cust.name}${code} ji,\n\n*ANANYA JEWELLERS* (Naubatpur, Patna)\nआपका खाता बकाया राशि *Rs ${due.toLocaleString('en-IN')}* है।${ldt}\nकृपया सुविधानुसार बकाया जमा कराने का कष्ट करें।\n\nधन्यवाद! (+91 7488545091)`;
+                          return p ? `https://wa.me/${p}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+                        })()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#166534] text-white font-label-sm font-semibold hover:bg-[#14532d] transition-all shadow-sm text-xs"
+                        title="WhatsApp बकाया रिमाइंडर भेजें"
+                      >
+                        WhatsApp
+                      </a>
+                      <button
+                        onClick={() => {
+                          setSelectedCust(cust);
+                          setSettleAmount(String(due));
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-sm font-semibold hover:bg-secondary/90 transition-all shadow-sm"
+                      >
+                        जमा लें
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -287,47 +307,74 @@ export default function KhataPage() {
       {/* Ledger History Drawer / Modal */}
       {ledgerCust && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-xl max-w-md w-full p-5 shadow-2xl border border-surface-container max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-3">
+          <div className="bg-surface-container-lowest rounded-xl max-w-lg w-full p-5 shadow-2xl border border-surface-container max-h-[88vh] overflow-y-auto space-y-3">
+            <div className="flex items-center justify-between border-b border-surface-container pb-2.5">
               <div>
-                <h3 className="font-title-sm font-semibold text-on-surface">खाता बही (Customer Ledger)</h3>
-                <span className="text-xs text-on-surface-variant">{ledgerCust.name} • {ledgerCust.phone}</span>
+                <h3 className="font-title-sm font-bold text-on-surface">खाता बही (Customer Ledger)</h3>
+                <span className="text-xs text-on-surface-variant">
+                  {ledgerCust.name} {ledgerCust.customer_code ? `[${ledgerCust.customer_code}]` : ''} • {ledgerCust.phone}
+                </span>
               </div>
-              <button onClick={() => setLedgerCust(null)} className="p-1 text-on-surface-variant">
-                <span className="material-symbols-outlined">close</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => exportElementToPdf('khataStatement', `Khata_${ledgerCust.name}`)}
+                  className="px-2.5 py-1 rounded-lg bg-secondary text-on-secondary text-xs font-bold flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[14px]">download</span>
+                  <span>PDF</span>
+                </button>
+                <button onClick={() => setLedgerCust(null)} className="p-1 text-on-surface-variant">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
             </div>
 
-            {loadingLedger ? (
-              <div className="py-8 text-center text-on-surface-variant">लेजर लोड हो रहा है...</div>
-            ) : ledgerEntries.length > 0 ? (
-              <div className="space-y-2 divide-y divide-surface-container-low">
-                {ledgerEntries.map((ent: any) => (
-                  <div key={ent.id} className="pt-2 flex justify-between items-start text-xs">
-                    <div>
-                      <span className={`font-semibold block ${ent.entry_type === 'DEBIT' ? 'text-error' : 'text-on-tertiary-container'}`}>
-                        {ent.entry_type === 'DEBIT' ? 'उधार नामे (Bill Issued)' : 'जमा (Payment Received)'}
-                      </span>
-                      <span className="text-on-surface-variant">{ent.description}</span>
-                      <span className="text-[10px] text-outline block">
-                        {new Date(ent.created_at).toLocaleDateString('en-GB')}
-                      </span>
-                    </div>
-
-                    <div className="text-right">
-                      <span className={`font-numeric-table font-bold text-sm block ${ent.entry_type === 'DEBIT' ? 'text-error' : 'text-on-tertiary-container'}`}>
-                        {ent.entry_type === 'DEBIT' ? '+' : '-'}₹{Number(ent.amount).toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-[10px] text-outline">
-                        बाक़ी: ₹{Number(ent.balance_after).toLocaleString('en-IN')}
-                      </span>
-                    </div>
+            <div id="khataStatement" className="p-3 bg-white text-slate-900 rounded-lg border border-slate-200 space-y-2.5">
+              <div className="border-b border-slate-300 pb-2 flex justify-between items-start text-xs">
+                <div>
+                  <div className="font-bold text-sm text-[#7c5800]">अनन्या ज्वेलर्स / ANANYA JEWELLERS</div>
+                  <div className="text-[10px] text-slate-600">Ram Charan Chhatni, Naubatpur, Patna • +91 7488545091</div>
+                </div>
+                <div className="text-right">
+                  <div className="font-bold">Customer: {ledgerCust.name} {ledgerCust.customer_code ? `[${ledgerCust.customer_code}]` : ''}</div>
+                  <div className="font-bold text-red-700">
+                    Current Due: ₹{Number(ledgerCust.running_due_balance ?? ledgerCust.khata_balance ?? 0).toLocaleString('en-IN')}
                   </div>
-                ))}
+                </div>
               </div>
-            ) : (
-              <div className="py-6 text-center text-outline text-xs">कोई लेन-देन दर्ज नहीं है</div>
-            )}
+
+              {loadingLedger ? (
+                <div className="py-8 text-center text-slate-500 text-xs">लेजर लोड हो रहा है...</div>
+              ) : ledgerEntries.length > 0 ? (
+                <div className="space-y-2 divide-y divide-slate-200">
+                  {ledgerEntries.map((ent: any) => (
+                    <div key={ent.id} className="pt-2 flex justify-between items-start text-xs">
+                      <div>
+                        <span className={`font-semibold block ${ent.entry_type === 'DEBIT' ? 'text-red-700' : 'text-emerald-700'}`}>
+                          {ent.entry_type === 'DEBIT' ? 'उधार नामे (Bill)' : 'जमा (Payment)'}
+                        </span>
+                        <span className="text-slate-700">{ent.description}</span>
+                        <span className="text-[10px] text-slate-500 block">
+                          {formatDateDDMMYYYY(ent.created_at)}
+                        </span>
+                      </div>
+
+                      <div className="text-right">
+                        <span className={`font-mono font-bold text-sm block ${ent.entry_type === 'DEBIT' ? 'text-red-700' : 'text-emerald-700'}`}>
+                          {ent.entry_type === 'DEBIT' ? '+' : '-'}₹{Number(ent.amount).toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          बाक़ी: ₹{Number(ent.balance_after).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-slate-500 text-xs">कोई लेन-देन दर्ज नहीं है</div>
+              )}
+            </div>
           </div>
         </div>
       )}

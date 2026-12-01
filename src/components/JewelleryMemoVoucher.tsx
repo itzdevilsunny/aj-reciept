@@ -8,6 +8,7 @@ interface JewelleryMemoVoucherProps {
   shop?: any;
   receipt: any;
   items: any[];
+  printSize?: 'A4' | 'A5';
 }
 
 export default function JewelleryMemoVoucher({
@@ -15,6 +16,7 @@ export default function JewelleryMemoVoucher({
   shop,
   receipt,
   items = [],
+  printSize = 'A4',
 }: JewelleryMemoVoucherProps) {
   const shopHindi = shop?.name_hi || shop?.hindi_name || 'अनन्या ज्वेलर्स';
   const shopEn = shop?.name_en || (shop?.name ? String(shop.name).toUpperCase() : 'ANANYA JEWELLERS');
@@ -79,7 +81,10 @@ export default function JewelleryMemoVoucher({
   return (
     <div
       id={id}
-      className="bg-white text-slate-900 rounded-xl shadow-lg border border-slate-400 overflow-hidden print:shadow-none print:border-slate-700 print:rounded-none"
+      data-print-size={printSize}
+      className={`bg-white text-slate-900 rounded-xl shadow-lg border border-slate-400 overflow-hidden print:shadow-none print:border-slate-700 print:rounded-none ${
+        printSize === 'A5' ? 'print-a5' : ''
+      }`}
     >
       {/* Top Gold Accent Bar */}
       <div className="h-1.5 w-full bg-gradient-to-r from-[#7c5800] via-[#d4af37] to-[#7c5800]" />
