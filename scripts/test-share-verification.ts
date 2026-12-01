@@ -83,10 +83,10 @@ const sampleItems = [
     less_wt: 0,
     net_wt: 8.2,
     rate: 6680,
-    making_charge_type: 'per_gram',
-    making_charge_rate: 450,
-    making_charge: 3690,
-    amount: 58466,
+    making_charge_type: 'percent',
+    making_charge_rate: 10,
+    making_charge: 5477.6,
+    amount: 60253.6,
   },
   {
     sr_no: 3,
@@ -115,6 +115,7 @@ assert(text.includes('CREDIT MEMO | Sr. No: 1374'), 'Contains memo type and Sr. 
 assert(text.includes('Customer: MANISH JI [1114]'), 'Contains customer name + code');
 assert(text.includes('1. *22K Gold Ring (916)'), 'Contains 1st product');
 assert(text.includes('2. *Gold Chain'), 'Contains 2nd product');
+assert(text.includes('Making: 10% | Amount: Rs 60,253.6'), 'Shows Making % without making rupee amount');
 assert(text.includes('3. *Old Gold Return'), 'Contains 3rd product');
 assert(text.includes('Old Dues: Rs 5,000'), 'Contains Old Dues');
 assert(text.includes('*Total (Bill + Old Dues): Rs 97,458*'), 'Contains Combined Total');

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { amountInWordsIndian, formatDateDDMMYYYY } from '@/lib/number-to-words';
+import { amountInWordsIndian, formatDateDDMMYYYY, getItemMakingPercent } from '@/lib/number-to-words';
 
 interface JewelleryMemoVoucherProps {
   id?: string;
@@ -220,9 +220,7 @@ export default function JewelleryMemoVoucher({
                   const lessWt = Number(it.less_wt ?? 0);
                   const netWt = Number(it.net_wt ?? it.net_weight ?? grossWt - lessWt);
                   const rate = Number(it.rate ?? it.metal_rate ?? 0);
-                  const making = Number(it.making_charge ?? it.making_charge_total ?? 0);
-                  const makingType = it.making_charge_type;
-                  const makingRate = Number(it.making_charge_rate ?? 0);
+                  const makingPct = getItemMakingPercent(it);
                   const amount = Number(it.amount ?? it.total_price ?? 0);
                   const isNegative = grossWt < 0 || netWt < 0 || amount < 0;
 
@@ -259,13 +257,7 @@ export default function JewelleryMemoVoucher({
                         {rate > 0 ? rate.toLocaleString('en-IN') : '-'}
                       </td>
                       <td className="py-1.5 px-1.5 text-right border-r border-slate-300 font-mono">
-                        {making > 0 ? making.toLocaleString('en-IN') : '0'}
-                        {making > 0 && makingType === 'per_gram' && makingRate > 0 && (
-                          <span className="block text-[8.5px] text-slate-500">₹{makingRate}/g</span>
-                        )}
-                        {making > 0 && makingType === 'percent' && makingRate > 0 && (
-                          <span className="block text-[8.5px] text-slate-500">{makingRate}%</span>
-                        )}
+                        {isNegative ? '-' : `${makingPct}%`}
                       </td>
                       <td className="py-1.5 px-2 text-right font-mono font-bold">
                         {amount.toLocaleString('en-IN', {

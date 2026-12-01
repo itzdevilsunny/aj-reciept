@@ -4,6 +4,7 @@ import { query } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
 import { formatBillShareText } from '@/lib/share-bill';
+import { getItemMakingPercent } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,7 +87,7 @@ export async function POST(
       const gross = Number(it.gross_wt ?? it.gross_weight ?? 0).toFixed(3);
       const net = Number(it.net_wt ?? it.net_weight ?? 0).toFixed(3);
       const rate = Number(it.rate ?? it.metal_rate ?? 0).toLocaleString('en-IN');
-      const making = Number(it.making_charge ?? it.making_charge_total ?? 0).toLocaleString('en-IN');
+      const makingPct = getItemMakingPercent(it);
       const amt = Number(it.amount ?? it.total_price ?? 0).toLocaleString('en-IN', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
@@ -99,7 +100,7 @@ export async function POST(
           <td style="padding:7px 6px;text-align:right;font-family:monospace;">${gross}</td>
           <td style="padding:7px 6px;text-align:right;font-family:monospace;font-weight:bold;">${net}</td>
           <td style="padding:7px 6px;text-align:right;font-family:monospace;">${rate}</td>
-          <td style="padding:7px 6px;text-align:right;font-family:monospace;">${making}</td>
+          <td style="padding:7px 6px;text-align:right;font-family:monospace;">${makingPct}%</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;font-weight:bold;">₹${amt}</td>
         </tr>`;
     })

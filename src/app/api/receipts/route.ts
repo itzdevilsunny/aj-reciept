@@ -309,10 +309,10 @@ export async function POST(request: Request) {
         const makingRate = Number(item.making_charge_rate ?? item.making_charge ?? 0);
         const metalVal = Number((netWt * rate).toFixed(2));
         const makingCharge =
-          makingType === 'per_gram' && makingRate > 0
-            ? Number((Math.abs(netWt) * makingRate).toFixed(2))
-            : makingType === 'percent' && makingRate > 0
-              ? Number((Math.abs(metalVal) * (makingRate / 100)).toFixed(2))
+          makingType === 'percent'
+            ? Number((Math.abs(metalVal) * (Math.max(0, makingRate) / 100)).toFixed(2))
+            : makingType === 'per_gram' && makingRate > 0
+              ? Number((Math.abs(netWt) * makingRate).toFixed(2))
               : item.making_charge !== undefined && item.making_charge !== null
                 ? Number(item.making_charge)
                 : Number(makingRate.toFixed(2));

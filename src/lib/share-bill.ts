@@ -1,5 +1,5 @@
 import { generatePdfFile, generatePdfBase64, exportElementToPdf } from './pdf-export';
-import { formatDateDDMMYYYY } from './number-to-words';
+import { formatDateDDMMYYYY, getItemMakingPercent } from './number-to-words';
 
 /**
  * Structured bill sharing utility for WhatsApp & Email (Resend + mailto fallback)
@@ -81,17 +81,9 @@ export function formatBillShareText(
         const lessStr = less > 0 ? ` | Less: ${less.toFixed(3)}g` : '';
         const net = Number(it.net_wt ?? it.net_weight ?? 0).toFixed(3);
         const rate = Number(it.rate ?? it.metal_rate ?? 0).toLocaleString('en-IN');
-        const making = Number(it.making_charge ?? it.making_charge_total ?? 0).toLocaleString('en-IN');
-        const makingType = it.making_charge_type;
-        const makingRate = Number(it.making_charge_rate ?? 0);
-        const makingHint =
-          makingType === 'per_gram' && makingRate > 0
-            ? ` (Rs ${makingRate}/g)`
-            : makingType === 'percent' && makingRate > 0
-            ? ` (${makingRate}%)`
-            : '';
+        const makingPct = getItemMakingPercent(it);
         const amt = Number(it.amount ?? it.total_price ?? 0).toLocaleString('en-IN');
-        return `${idx + 1}. *${desc}${purityStr}*${huidStr}\n   Pcs: ${pcs} | Gross: ${gross}g${lessStr} | Net: ${net}g @ Rs ${rate}/g\n   Making: Rs ${making}${makingHint} | Amount: Rs ${amt}`;
+        return `${idx + 1}. *${desc}${purityStr}*${huidStr}\n   Pcs: ${pcs} | Gross: ${gross}g${lessStr} | Net: ${net}g @ Rs ${rate}/g\n   Making: ${makingPct}% | Amount: Rs ${amt}`;
       })
       .join('\n\n');
   } else if (receipt.first_item_name) {

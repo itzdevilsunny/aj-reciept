@@ -131,3 +131,25 @@ export function computeAutoRoundOff(rawTotal: number): { roundOff: number; round
   const roundOff = Number((roundedTotal - rawTotal).toFixed(2));
   return { roundOff, roundedTotal };
 }
+
+/**
+ * Resolves effective making percentage out of metal value/rate for percentage-only display
+ * (supports native 'percent' mode and converts legacy flat/per_gram records cleanly).
+ */
+export function getItemMakingPercent(it: any): number {
+  const makingType = it?.making_charge_type;
+  const makingRate = Number(it?.making_charge_rate ?? 0);
+  if (makingType === 'percent') {
+    return Number(Math.max(0, makingRate).toFixed(2));
+  }
+  const netWt = Math.abs(
+    Number(it?.net_wt ?? it?.net_weight ?? it?.gross_wt ?? it?.gross_weight ?? 0)
+  );
+  const rate = Number(it?.rate ?? it?.metal_rate ?? 0);
+  const making = Math.abs(Number(it?.making_charge ?? it?.making_charge_total ?? 0));
+  const metalVal = netWt * rate;
+  if (metalVal > 0 && making > 0) {
+    return Number(((making / metalVal) * 100).toFixed(2));
+  }
+  return 0;
+}

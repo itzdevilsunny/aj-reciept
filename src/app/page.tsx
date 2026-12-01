@@ -39,18 +39,18 @@ const QUICK_ITEM_PRESETS: Array<{
   description: string;
   purity: string;
   metal: '22k' | '24k' | '18k' | 'silver' | 'old';
-  defaultMakingType: 'per_gram' | 'flat' | 'percent';
+  defaultMakingType: 'percent';
 }> = [
-  { label: 'Ring (अंगूठी)', description: 'Gold Ring', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
-  { label: 'Chain (चेन)', description: 'Gold Chain', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
-  { label: 'Mangalsutra', description: 'Gold Mangalsutra', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
-  { label: 'Earrings (झुमका)', description: 'Gold Earrings', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
-  { label: 'Bangles (कंगन)', description: 'Gold Bangles', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
-  { label: 'Payal (पायल)', description: 'Silver Payal', purity: '925 Silver', metal: 'silver', defaultMakingType: 'flat' },
-  { label: 'Bichiya (बिछिया)', description: 'Silver Bichiya', purity: '925 Silver', metal: 'silver', defaultMakingType: 'flat' },
-  { label: 'Coin (सिक्का)', description: 'Silver Coin', purity: '999 Fine', metal: 'silver', defaultMakingType: 'flat' },
-  { label: 'Repair (मरम्मत)', description: 'Jewellery Repair', purity: 'Service', metal: '22k', defaultMakingType: 'flat' },
-  { label: 'Old Gold Return (-)', description: 'Old Gold Return', purity: 'Old Metal', metal: 'old', defaultMakingType: 'flat' },
+  { label: 'Ring (अंगूठी)', description: 'Gold Ring', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
+  { label: 'Chain (चेन)', description: 'Gold Chain', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
+  { label: 'Mangalsutra', description: 'Gold Mangalsutra', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
+  { label: 'Earrings (झुमका)', description: 'Gold Earrings', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
+  { label: 'Bangles (कंगन)', description: 'Gold Bangles', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
+  { label: 'Payal (पायल)', description: 'Silver Payal', purity: '925 Silver', metal: 'silver', defaultMakingType: 'percent' },
+  { label: 'Bichiya (बिछिया)', description: 'Silver Bichiya', purity: '925 Silver', metal: 'silver', defaultMakingType: 'percent' },
+  { label: 'Coin (सिक्का)', description: 'Silver Coin', purity: '999 Fine', metal: 'silver', defaultMakingType: 'percent' },
+  { label: 'Repair (मरम्मत)', description: 'Jewellery Repair', purity: 'Service', metal: '22k', defaultMakingType: 'percent' },
+  { label: 'Old Gold Return (-)', description: 'Old Gold Return', purity: 'Old Metal', metal: 'old', defaultMakingType: 'percent' },
 ];
 
 function createEmptyItem(srNo: number, defaultRate = 0): BuilderItem {
@@ -65,7 +65,7 @@ function createEmptyItem(srNo: number, defaultRate = 0): BuilderItem {
     less_wt: 0,
     net_wt: 0,
     rate: defaultRate,
-    making_charge_type: 'per_gram',
+    making_charge_type: 'percent',
     making_charge_rate: 0,
     making_charge: 0,
     amount: 0,
@@ -104,12 +104,11 @@ export default function CashMemoBuilderPage() {
   // 8-Column Ornament Items
   const [items, setItems] = useState<BuilderItem[]>([createEmptyItem(1, 0)]);
 
-  // Built-in Reverse Budget-to-Weight Calculator
+  // Built-in Reverse Budget-to-Weight Calculator (Percentage Making only)
   const [showBudgetCalc, setShowBudgetCalc] = useState(false);
   const [budgetRs, setBudgetRs] = useState<number>(25000);
   const [budgetPurity, setBudgetPurity] = useState<string>('22K (916)');
-  const [budgetMakingType, setBudgetMakingType] = useState<'per_gram' | 'percent'>('per_gram');
-  const [budgetMakingVal, setBudgetMakingVal] = useState<number>(500);
+  const [budgetMakingVal, setBudgetMakingVal] = useState<number>(10);
 
   // Totals & Adjustments
   const [discountAmount, setDiscountAmount] = useState<number>(0);
@@ -327,22 +326,15 @@ export default function CashMemoBuilderPage() {
           next.manual_amount_override = false;
         }
 
-        // Recalculate making charge unless making_charge directly edited
+        // Making is percentage-only out of Rate (% of Metal Value)
+        next.making_charge_type = 'percent';
         const absNet = Math.abs(Number(next.net_wt || 0));
         const rate = Number(next.rate || 0);
         const metalValAbs = absNet * rate;
 
-        if (!('making_charge' in patch)) {
-          if (next.making_charge_type === 'per_gram') {
-            next.making_charge = Number((absNet * Number(next.making_charge_rate || 0)).toFixed(2));
-          } else if (next.making_charge_type === 'percent') {
-            next.making_charge = Number((metalValAbs * (Number(next.making_charge_rate || 0) / 100)).toFixed(2));
-          } else {
-            next.making_charge = Number(Number(next.making_charge_rate || 0).toFixed(2));
-          }
-        } else if (next.making_charge_type === 'flat') {
-          next.making_charge_rate = Number(next.making_charge || 0);
-        }
+        next.making_charge = Number(
+          (metalValAbs * (Math.max(0, Number(next.making_charge_rate || 0)) / 100)).toFixed(2)
+        );
 
         // Auto-update line total Amount unless manually overridden
         if (!next.manual_amount_override && !('amount' in patch)) {
@@ -433,12 +425,9 @@ export default function CashMemoBuilderPage() {
     setItems(filtered);
   };
 
-  // Budget-to-Weight reverse math
+  // Budget-to-Weight reverse math (% making out of rate)
   const budgetRate = getRateForPurity(budgetPurity) || 1;
-  const effectivePerGramCost =
-    budgetMakingType === 'per_gram'
-      ? budgetRate + Number(budgetMakingVal || 0)
-      : budgetRate * (1 + Number(budgetMakingVal || 0) / 100);
+  const effectivePerGramCost = budgetRate * (1 + Number(budgetMakingVal || 0) / 100);
   const computedBudgetGrams =
     effectivePerGramCost > 0 ? Number((Number(budgetRs || 0) / effectivePerGramCost).toFixed(3)) : 0;
 
@@ -446,10 +435,7 @@ export default function CashMemoBuilderPage() {
     if (computedBudgetGrams <= 0) return;
     const rate = getRateForPurity(budgetPurity);
     const mRate = Number(budgetMakingVal || 0);
-    const mCharge =
-      budgetMakingType === 'per_gram'
-        ? Number((computedBudgetGrams * mRate).toFixed(2))
-        : Number((computedBudgetGrams * rate * (mRate / 100)).toFixed(2));
+    const mCharge = Number((computedBudgetGrams * rate * (mRate / 100)).toFixed(2));
     const amt = Number((computedBudgetGrams * rate + mCharge).toFixed(2));
 
     const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0 && it.net_wt === 0);
@@ -461,7 +447,7 @@ export default function CashMemoBuilderPage() {
       less_wt: 0,
       net_wt: computedBudgetGrams,
       rate,
-      making_charge_type: budgetMakingType,
+      making_charge_type: 'percent',
       making_charge_rate: mRate,
       making_charge: mCharge,
       amount: amt,
@@ -1093,22 +1079,13 @@ export default function CashMemoBuilderPage() {
                     </select>
                   </div>
                   <div>
-                    <div className="flex justify-between mb-0.5">
-                      <label className="text-[10px] text-slate-600">मज़दूरी</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setBudgetMakingType(budgetMakingType === 'per_gram' ? 'percent' : 'per_gram')
-                        }
-                        className="text-[10px] font-bold text-[#7c5800] underline"
-                      >
-                        {budgetMakingType === 'per_gram' ? '₹/g' : '%'}
-                      </button>
-                    </div>
+                    <label className="block text-[10px] text-slate-600 mb-0.5">मज़दूरी (Making %)</label>
                     <input
                       type="number"
+                      step="any"
                       value={budgetMakingVal}
                       onChange={(e) => setBudgetMakingVal(Number(e.target.value))}
+                      placeholder="%"
                       className="w-full px-2 py-1 bg-white rounded border border-amber-300 text-xs font-mono"
                     />
                   </div>
@@ -1250,44 +1227,27 @@ export default function CashMemoBuilderPage() {
                       />
                     </div>
                     <div className="col-span-2 sm:col-span-1">
-                      <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[10px] text-outline">Making</label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const order: Array<'per_gram' | 'flat' | 'percent'> = ['per_gram', 'flat', 'percent'];
-                            const nextMode = order[(order.indexOf(item.making_charge_type) + 1) % 3];
-                            updateItem(idx, { making_charge_type: nextMode });
-                          }}
-                          className="px-1 rounded bg-secondary/15 text-[9px] font-bold text-secondary"
-                          title="बदलें: प्रति ग्राम (₹/g) / एकमुश्त (Flat) / प्रतिशत (%)"
-                        >
-                          {item.making_charge_type === 'flat'
-                            ? 'Flat'
-                            : item.making_charge_type === 'percent'
-                            ? '% Val'
-                            : '₹/g'}
-                        </button>
+                      <label className="block text-[10px] text-outline mb-0.5">Making %</label>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={item.making_charge_rate === 0 ? '' : item.making_charge_rate}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              making_charge_type: 'percent',
+                              making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
+                            })
+                          }
+                          placeholder="0%"
+                          className="w-full pl-1.5 pr-5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
+                        />
+                        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-[10px] font-bold text-secondary">
+                          %
+                        </span>
                       </div>
-                      <input
-                        type="number"
-                        step="any"
-                        value={item.making_charge_rate === 0 ? '' : item.making_charge_rate}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          updateItem(idx, {
-                            making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
-                          })
-                        }
-                        placeholder={
-                          item.making_charge_type === 'flat'
-                            ? 'Flat ₹'
-                            : item.making_charge_type === 'percent'
-                            ? 'e.g. 10%'
-                            : '₹/g'
-                        }
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
-                      />
                     </div>
                     <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[10px] text-outline mb-0.5">
@@ -1320,13 +1280,14 @@ export default function CashMemoBuilderPage() {
                     </div>
                   </div>
 
-                  {/* Live Math Transparency Strip (No Calculator Needed) */}
+                  {/* Live Math Transparency Strip (Percentage Making only — no making ₹ shown) */}
                   {(item.net_wt !== 0 || item.amount !== 0) && (
                     <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-surface-container">
                       <span className="font-mono">
-                        Metal: {item.net_wt.toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')} = ₹
-                        {Math.round(item.net_wt * item.rate).toLocaleString('en-IN')}
-                        {' + '}Making: ₹{Math.round(item.making_charge).toLocaleString('en-IN')}
+                        {item.net_wt.toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')}
+                        {Number(item.making_charge_rate || 0) > 0
+                          ? ` (+${item.making_charge_rate}% Making)`
+                          : ''}
                       </span>
                       <span className="font-mono font-bold text-secondary">
                         = ₹{item.amount.toLocaleString('en-IN')}
