@@ -129,6 +129,7 @@ export default function CashMemoBuilderPage() {
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<any>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>('');
   const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
 
   const getRateForPurity = useCallback(
@@ -149,14 +150,33 @@ export default function CashMemoBuilderPage() {
       .then((res) => res.json())
       .then((data) => {
         setRates(data);
-        const live22kPerGram = data?.gold_22k_10g ? Math.round(Number(data.gold_22k_10g) / 10) : 0;
-        if (live22kPerGram > 0) {
-          setItems((prev) =>
-            prev.map((it, i) =>
-              i === 0 && it.rate === 0 && !it.description ? { ...it, rate: live22kPerGram } : it
-            )
-          );
-        }
+        const g22 = data?.gold_22k_10g ? Math.round(Number(data.gold_22k_10g) / 10) : 0;
+        const g24 = data?.gold_24k_10g ? Math.round(Number(data.gold_24k_10g) / 10) : 0;
+        const g18 = data?.gold_18k_10g ? Math.round(Number(data.gold_18k_10g) / 10) : 0;
+        const s1g = data?.silver_1g ? Number(data.silver_1g) : 0;
+
+        setItems((prev) =>
+          prev.map((it, i) => {
+            // Auto-fill initial empty row OR update rows when ticker is edited (if weight is still 0 or rate matches empty)
+            if (i === 0 && it.rate === 0 && !it.description && g22 > 0) {
+              return { ...it, rate: g22 };
+            }
+            if (it.gross_wt === 0 && !it.manual_amount_override) {
+              const p = it.purity.toLowerCase();
+              const newRate = p.includes('24k')
+                ? g24
+                : p.includes('18k') || p.includes('750')
+                ? g18
+                : p.includes('silver') || p.includes('925') || p.includes('999 fine')
+                ? s1g
+                : p.includes('service')
+                ? 0
+                : g22;
+              return { ...it, rate: newRate };
+            }
+            return it;
+          })
+        );
       })
       .catch((err) => console.error(err));
   }, []);
@@ -258,9 +278,27 @@ export default function CashMemoBuilderPage() {
           }
         }
 
-        // Auto-sync net_wt when gross_wt or less_wt changes
+        // Auto-sync net_wt when gross_wt or less_wt changes (handles negative return weights properly)
         if ('gross_wt' in patch || 'less_wt' in patch) {
-          next.net_wt = Number((Number(next.gross_wt || 0) - Number(next.less_wt || 0)).toFixed(3));
+          const g = Number(next.gross_wt || 0);
+          const l = Number(next.less_wt || 0);
+          next.net_wt =
+            g < 0
+              ? Number((-(Math.max(0, Math.abs(g) - l))).toFixed(3))
+              : Number((g - l).toFixed(3));
+        }
+
+        // Re-enable auto-calculation if user edits any underlying math field
+        if (
+          'purity' in patch ||
+          'gross_wt' in patch ||
+          'less_wt' in patch ||
+          'net_wt' in patch ||
+          'rate' in patch ||
+          'making_charge_type' in patch ||
+          'making_charge_rate' in patch
+        ) {
+          next.manual_amount_override = false;
         }
 
         // Recalculate making charge unless making_charge directly edited
@@ -489,6 +527,26 @@ export default function CashMemoBuilderPage() {
     notes,
   };
 
+  const currentFormSnapshot = JSON.stringify({
+    customerId,
+    customerName,
+    customerPhone,
+    customerAddress,
+    items,
+    discountAmount,
+    applyGst,
+    manualRoundOff,
+    customRoundOff,
+    oldDues,
+    amountReceived,
+    manualDuesOverride,
+    customFinalDues,
+    paymentMode,
+    notes,
+  });
+
+  const isDirtySinceSave = Boolean(lastSaved) && currentFormSnapshot !== savedSnapshot;
+
   const saveBillToDatabase = async () => {
     const finalName = customerName.trim() || 'Walk-in Cash Customer';
     const validItems = items.filter((it) => it.description.trim().length > 0);
@@ -520,8 +578,10 @@ export default function CashMemoBuilderPage() {
       notes: notes.trim() || null,
     };
 
-    const res = await fetch('/api/receipts', {
-      method: 'POST',
+    // If already saved once and edited, update the existing receipt instead of creating a duplicate
+    const isUpdatingExisting = Boolean(lastSaved?.id);
+    const res = await fetch(isUpdatingExisting ? `/api/receipts/${lastSaved.id}` : '/api/receipts', {
+      method: isUpdatingExisting ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -531,13 +591,24 @@ export default function CashMemoBuilderPage() {
       throw new Error(err.error || 'Failed to save receipt');
     }
 
-    const saved = await res.json();
+    const json = await res.json();
+    const saved = json.receipt || json;
     setLastSaved(saved);
+    setSavedSnapshot(currentFormSnapshot);
     setBillNumber(saved.receipt_number);
     if (saved.customer_code) setCustomerCode(String(saved.customer_code));
     if (saved.customer_id) setCustomerId(saved.customer_id);
-    setSaveSuccess(`CASH MEMO #${saved.receipt_number} सुरक्षित सहेजा गया!`);
+    setSaveSuccess(
+      isUpdatingExisting
+        ? `CASH MEMO #${saved.receipt_number} अपडेट हो गया!`
+        : `CASH MEMO #${saved.receipt_number} सुरक्षित सहेजा गया!`
+    );
     return saved;
+  };
+
+  const ensureSyncedSave = async () => {
+    if (lastSaved && !isDirtySinceSave) return lastSaved;
+    return await saveBillToDatabase();
   };
 
   const handleSaveOnly = async () => {
@@ -554,7 +625,7 @@ export default function CashMemoBuilderPage() {
   const handleExportPdf = async () => {
     setSaving(true);
     try {
-      const saved = lastSaved || (await saveBillToDatabase());
+      const saved = await ensureSyncedSave();
       if (!saved) return;
       const filename = `${saved.receipt_number}_${saved.customer_name || 'Customer'}`;
       await exportElementToPdf('jewelleryMemo', filename);
@@ -568,7 +639,7 @@ export default function CashMemoBuilderPage() {
   const handlePrint = async () => {
     setSaving(true);
     try {
-      const saved = lastSaved || (await saveBillToDatabase());
+      const saved = await ensureSyncedSave();
       if (!saved) return;
       setTimeout(() => window.print(), 120);
     } catch (err: any) {
@@ -581,7 +652,7 @@ export default function CashMemoBuilderPage() {
   const handleWhatsApp = async () => {
     setSaving(true);
     try {
-      const saved = lastSaved || (await saveBillToDatabase());
+      const saved = await ensureSyncedSave();
       if (!saved) return;
       await shareBillOnWhatsApp({
         receipt: saved,
@@ -601,8 +672,7 @@ export default function CashMemoBuilderPage() {
   const handleEmail = async () => {
     setSaving(true);
     try {
-      const saved = lastSaved || (await saveBillToDatabase());
-      if (!saved) return;
+      const saved = await ensureSyncedSave();
       const emailToUse =
         customerEmail.trim() ||
         prompt('ग्राहक का ईमेल पता दर्ज करें (Enter customer email):', '') ||
@@ -1072,6 +1142,7 @@ export default function CashMemoBuilderPage() {
                         type="number"
                         min={0}
                         value={item.pcs}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) => updateItem(idx, { pcs: Number(e.target.value) })}
                         className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-center text-on-surface"
                       />
@@ -1086,6 +1157,7 @@ export default function CashMemoBuilderPage() {
                         type="number"
                         step="0.001"
                         value={item.gross_wt === 0 ? '' : item.gross_wt}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) =>
                           updateItem(idx, {
                             gross_wt: e.target.value === '' ? 0 : Number(e.target.value),
@@ -1101,6 +1173,7 @@ export default function CashMemoBuilderPage() {
                         type="number"
                         step="any"
                         value={item.rate === 0 ? '' : item.rate}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) =>
                           updateItem(idx, {
                             rate: e.target.value === '' ? 0 : Number(e.target.value),
@@ -1134,6 +1207,7 @@ export default function CashMemoBuilderPage() {
                         type="number"
                         step="any"
                         value={item.making_charge_rate === 0 ? '' : item.making_charge_rate}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) =>
                           updateItem(idx, {
                             making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
@@ -1152,16 +1226,15 @@ export default function CashMemoBuilderPage() {
                     <div className="col-span-3">
                       <label className="block text-[10px] text-outline mb-0.5">
                         Amount ₹
-                        {item.making_charge > 0 && item.making_charge_type !== 'flat' && (
-                          <span className="text-[9px] text-secondary ml-1">
-                            (+₹{Math.round(item.making_charge)})
-                          </span>
+                        {item.manual_amount_override && (
+                          <span className="text-[9px] text-amber-700 font-bold ml-1">[M]</span>
                         )}
                       </label>
                       <input
                         type="number"
                         step="any"
                         value={item.amount === 0 ? '' : item.amount}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) =>
                           updateItem(idx, {
                             amount: e.target.value === '' ? 0 : Number(e.target.value),
@@ -1173,6 +1246,20 @@ export default function CashMemoBuilderPage() {
                       />
                     </div>
                   </div>
+
+                  {/* Live Math Transparency Strip (No Calculator Needed) */}
+                  {(item.net_wt !== 0 || item.amount !== 0) && (
+                    <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-surface-container">
+                      <span className="font-mono">
+                        Metal: {item.net_wt.toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')} = ₹
+                        {Math.round(item.net_wt * item.rate).toLocaleString('en-IN')}
+                        {' + '}Making: ₹{Math.round(item.making_charge).toLocaleString('en-IN')}
+                      </span>
+                      <span className="font-mono font-bold text-secondary">
+                        = ₹{item.amount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Optional Advanced Row Controls: Less Wt, Net Wt, HUID, Old Gold Touch % */}
                   {item.show_advanced && (
@@ -1264,6 +1351,7 @@ export default function CashMemoBuilderPage() {
                   type="number"
                   step="any"
                   value={discountAmount === 0 ? '' : discountAmount}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) =>
                     setDiscountAmount(e.target.value === '' ? 0 : Number(e.target.value))
                   }
@@ -1277,6 +1365,7 @@ export default function CashMemoBuilderPage() {
                   type="number"
                   step="any"
                   value={oldDues === 0 ? '0' : oldDues}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setOldDues(e.target.value === '' ? 0 : Number(e.target.value))}
                   className="w-full px-2 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono font-bold text-on-surface"
                 />
@@ -1402,6 +1491,7 @@ export default function CashMemoBuilderPage() {
                     type="number"
                     step="any"
                     value={amountReceived === 0 ? '' : amountReceived}
+                    onFocus={(e) => e.target.select()}
                     onChange={(e) =>
                       setAmountReceived(e.target.value === '' ? 0 : Number(e.target.value))
                     }

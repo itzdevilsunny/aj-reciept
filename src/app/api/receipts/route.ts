@@ -272,12 +272,16 @@ export async function POST(request: Request) {
         const pcs = Math.max(0, Math.round(Number(item.pcs ?? 1)));
         const grossWt = Number(item.gross_wt ?? item.gross_weight ?? 0);
         const lessWt = Number(item.less_wt ?? 0);
+        const computedNet =
+          grossWt < 0
+            ? Number((-(Math.max(0, Math.abs(grossWt) - lessWt))).toFixed(3))
+            : Number((grossWt - lessWt).toFixed(3));
         const netWt =
           item.net_wt !== undefined && item.net_wt !== null
             ? Number(item.net_wt)
             : item.net_weight !== undefined && item.net_weight !== null
             ? Number(item.net_weight)
-            : Number((grossWt - lessWt).toFixed(3));
+            : computedNet;
         const rate = Number(item.rate ?? item.metal_rate ?? 0);
 
         const makingType =

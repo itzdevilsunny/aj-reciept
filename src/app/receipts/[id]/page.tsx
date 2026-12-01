@@ -143,20 +143,44 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         if (i !== idx) return it;
         const next = { ...it, ...patch };
         if ('gross_wt' in patch || 'less_wt' in patch) {
-          next.net_wt = Number((Number(next.gross_wt || 0) - Number(next.less_wt || 0)).toFixed(3));
+          const g = Number(next.gross_wt || 0);
+          const l = Number(next.less_wt || 0);
+          next.net_wt =
+            g < 0
+              ? Number((-(Math.max(0, Math.abs(g) - l))).toFixed(3))
+              : Number((g - l).toFixed(3));
         }
+        if (
+          'gross_wt' in patch ||
+          'less_wt' in patch ||
+          'net_wt' in patch ||
+          'rate' in patch ||
+          'making_charge_type' in patch ||
+          'making_charge_rate' in patch
+        ) {
+          next.manual_amount_override = false;
+        }
+        const absNet = Math.abs(Number(next.net_wt || 0));
+        const rate = Number(next.rate || 0);
         if (!('making_charge' in patch)) {
           if (next.making_charge_type === 'per_gram') {
+            next.making_charge = Number((absNet * Number(next.making_charge_rate || 0)).toFixed(2));
+          } else if (next.making_charge_type === 'percent') {
             next.making_charge = Number(
-              (Math.abs(Number(next.net_wt || 0)) * Number(next.making_charge_rate || 0)).toFixed(2)
+              (absNet * rate * (Number(next.making_charge_rate || 0) / 100)).toFixed(2)
             );
           } else {
             next.making_charge = Number(Number(next.making_charge_rate || 0).toFixed(2));
           }
+        } else if (next.making_charge_type === 'flat') {
+          next.making_charge_rate = Number(next.making_charge || 0);
         }
         if (!next.manual_amount_override && !('amount' in patch)) {
-          const val = Number(next.net_wt || 0) * Number(next.rate || 0);
-          const mk = Number(next.net_wt || 0) < 0 ? -Math.abs(Number(next.making_charge || 0)) : Number(next.making_charge || 0);
+          const val = Number(next.net_wt || 0) * rate;
+          const mk =
+            Number(next.net_wt || 0) < 0
+              ? -Math.abs(Number(next.making_charge || 0))
+              : Number(next.making_charge || 0);
           next.amount = Number((val + mk).toFixed(2));
         }
         return next;
@@ -572,12 +596,31 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] text-outline">Making ₹</label>
+                        <div className="flex items-center justify-between mb-0.5">
+                          <label className="text-[9px] text-outline">Making</label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const order: Array<'per_gram' | 'flat' | 'percent'> = ['per_gram', 'flat', 'percent'];
+                              const nextMode = order[(order.indexOf(it.making_charge_type || 'flat') + 1) % 3];
+                              updateEditItem(idx, { making_charge_type: nextMode });
+                            }}
+                            className="text-[8.5px] font-bold text-secondary underline"
+                          >
+                            {it.making_charge_type === 'per_gram'
+                              ? '₹/g'
+                              : it.making_charge_type === 'percent'
+                              ? '% Val'
+                              : 'Flat'}
+                          </button>
+                        </div>
                         <input
                           type="number"
                           step="any"
-                          value={it.making_charge}
-                          onChange={(e) => updateEditItem(idx, { making_charge: Number(e.target.value) })}
+                          value={it.making_charge_rate}
+                          onChange={(e) =>
+                            updateEditItem(idx, { making_charge_rate: Number(e.target.value) })
+                          }
                           className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
                         />
                       </div>
