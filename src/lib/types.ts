@@ -69,7 +69,7 @@ export interface ReceiptItemInput {
   less_wt?: number;
   net_wt?: number;
   rate?: number;
-  making_charge_type: 'per_gram' | 'flat';
+  making_charge_type: 'per_gram' | 'flat' | 'percent';
   making_charge_rate: number;
   making_charge?: number;
   amount?: number;

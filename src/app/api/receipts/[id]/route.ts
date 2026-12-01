@@ -206,16 +206,21 @@ export async function PUT(
             ? Number(item.net_weight)
             : Number((grossWt - lessWt).toFixed(3));
         const rate = Number(item.rate ?? item.metal_rate ?? 0);
-        const makingType = item.making_charge_type === 'per_gram' ? 'per_gram' : 'flat';
+        const makingType =
+          item.making_charge_type === 'per_gram' || item.making_charge_type === 'percent'
+            ? item.making_charge_type
+            : 'flat';
         const makingRate = Number(item.making_charge_rate ?? item.making_charge ?? 0);
+        const metalVal = Number((netWt * rate).toFixed(2));
         const makingCharge =
           item.making_charge !== undefined && item.making_charge !== null
             ? Number(item.making_charge)
             : makingType === 'per_gram'
             ? Number((Math.abs(netWt) * makingRate).toFixed(2))
+            : makingType === 'percent'
+            ? Number((Math.abs(metalVal) * (makingRate / 100)).toFixed(2))
             : Number(makingRate.toFixed(2));
 
-        const metalVal = Number((netWt * rate).toFixed(2));
         const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
         const amount =
           item.manual_amount_override && item.amount !== undefined

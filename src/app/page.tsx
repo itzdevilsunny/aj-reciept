@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
+import RateTicker from '@/components/RateTicker';
 import { MemoType } from '@/lib/types';
 import {
   amountInWordsIndian,
@@ -24,12 +25,33 @@ interface BuilderItem {
   less_wt: number;
   net_wt: number;
   rate: number;
-  making_charge_type: 'per_gram' | 'flat';
+  making_charge_type: 'per_gram' | 'flat' | 'percent';
   making_charge_rate: number;
   making_charge: number;
   amount: number;
   manual_amount_override: boolean;
+  touch_percent?: number;
+  show_advanced?: boolean;
 }
+
+const QUICK_ITEM_PRESETS: Array<{
+  label: string;
+  description: string;
+  purity: string;
+  metal: '22k' | '24k' | '18k' | 'silver' | 'old';
+  defaultMakingType: 'per_gram' | 'flat' | 'percent';
+}> = [
+  { label: 'Ring (अंगूठी)', description: 'Gold Ring', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
+  { label: 'Chain (चेन)', description: 'Gold Chain', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
+  { label: 'Mangalsutra', description: 'Gold Mangalsutra', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
+  { label: 'Earrings (झुमका)', description: 'Gold Earrings', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
+  { label: 'Bangles (कंगन)', description: 'Gold Bangles', purity: '22K (916)', metal: '22k', defaultMakingType: 'per_gram' },
+  { label: 'Payal (पायल)', description: 'Silver Payal', purity: '925 Silver', metal: 'silver', defaultMakingType: 'flat' },
+  { label: 'Bichiya (बिछिया)', description: 'Silver Bichiya', purity: '925 Silver', metal: 'silver', defaultMakingType: 'flat' },
+  { label: 'Coin (सिक्का)', description: 'Silver Coin', purity: '999 Fine', metal: 'silver', defaultMakingType: 'flat' },
+  { label: 'Repair (मरम्मत)', description: 'Jewellery Repair', purity: 'Service', metal: '22k', defaultMakingType: 'flat' },
+  { label: 'Old Gold Return (-)', description: 'Old Gold Return', purity: 'Old Metal', metal: 'old', defaultMakingType: 'flat' },
+];
 
 function createEmptyItem(srNo: number, defaultRate = 0): BuilderItem {
   return {
@@ -48,6 +70,8 @@ function createEmptyItem(srNo: number, defaultRate = 0): BuilderItem {
     making_charge: 0,
     amount: 0,
     manual_amount_override: false,
+    touch_percent: 80,
+    show_advanced: false,
   };
 }
 
@@ -60,6 +84,7 @@ export default function CashMemoBuilderPage() {
   const [billNumber, setBillNumber] = useState('');
   const [billDate, setBillDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [billTime, setBillTime] = useState(() => formatTimeHHMMSS(new Date()));
+  const [showMoreHeader, setShowMoreHeader] = useState(false);
 
   // Customer & Khata Search / Selection (Zero dummy defaults)
   const [customerId, setCustomerId] = useState<string | null>(null);
@@ -76,14 +101,22 @@ export default function CashMemoBuilderPage() {
   const [oldDues, setOldDues] = useState<number>(0);
   const [priorLdt, setPriorLdt] = useState<string | null>(null);
 
-  // 8-Column Ornament Items (Zero dummy data)
+  // 8-Column Ornament Items
   const [items, setItems] = useState<BuilderItem[]>([createEmptyItem(1, 0)]);
+
+  // Built-in Reverse Budget-to-Weight Calculator
+  const [showBudgetCalc, setShowBudgetCalc] = useState(false);
+  const [budgetRs, setBudgetRs] = useState<number>(25000);
+  const [budgetPurity, setBudgetPurity] = useState<string>('22K (916)');
+  const [budgetMakingType, setBudgetMakingType] = useState<'per_gram' | 'percent'>('per_gram');
+  const [budgetMakingVal, setBudgetMakingVal] = useState<number>(500);
 
   // Totals & Adjustments
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [applyGst, setApplyGst] = useState<boolean>(false);
   const [manualRoundOff, setManualRoundOff] = useState<boolean>(false);
   const [customRoundOff, setCustomRoundOff] = useState<number>(0);
+  const [showExtraAdjustments, setShowExtraAdjustments] = useState<boolean>(false);
 
   // 4-Metric Settlement
   const [amountReceived, setAmountReceived] = useState<number>(0);
@@ -97,6 +130,36 @@ export default function CashMemoBuilderPage() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<any>(null);
 
+  const getRateForPurity = useCallback(
+    (purity: string, currentRates: any = rates): number => {
+      if (!currentRates) return 0;
+      const p = purity.toLowerCase();
+      if (p.includes('24k') || p.includes('24')) return Math.round(Number(currentRates.gold_24k_10g || 0) / 10);
+      if (p.includes('18k') || p.includes('750')) return Math.round(Number(currentRates.gold_18k_10g || 0) / 10);
+      if (p.includes('silver') || p.includes('925') || p.includes('999 fine')) return Number(currentRates.silver_1g || 0);
+      if (p.includes('service')) return 0;
+      return Math.round(Number(currentRates.gold_22k_10g || 0) / 10);
+    },
+    [rates]
+  );
+
+  const fetchRates = useCallback(() => {
+    fetch('/api/rates', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        setRates(data);
+        const live22kPerGram = data?.gold_22k_10g ? Math.round(Number(data.gold_22k_10g) / 10) : 0;
+        if (live22kPerGram > 0) {
+          setItems((prev) =>
+            prev.map((it, i) =>
+              i === 0 && it.rate === 0 && !it.description ? { ...it, rate: live22kPerGram } : it
+            )
+          );
+        }
+      })
+      .catch((err) => console.error(err));
+  }, []);
+
   // Live clock tick until receipt is saved
   useEffect(() => {
     if (lastSaved) return;
@@ -106,25 +169,13 @@ export default function CashMemoBuilderPage() {
     return () => clearInterval(timer);
   }, [lastSaved]);
 
-  // Initial load: shop, bullion rates, next sequential Sr. No.
   useEffect(() => {
     fetch('/api/shop', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => setShop(data))
       .catch((err) => console.error(err));
 
-    fetch('/api/rates', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data) => {
-        setRates(data);
-        const live22kPerGram = data?.gold_22k_10g ? Math.round(Number(data.gold_22k_10g) / 10) : 0;
-        if (live22kPerGram > 0) {
-          setItems((prev) =>
-            prev.map((it, i) => (i === 0 && it.rate === 0 && !it.description ? { ...it, rate: live22kPerGram } : it))
-          );
-        }
-      })
-      .catch((err) => console.error(err));
+    fetchRates();
 
     fetch('/api/receipts?nextNumber=1', { cache: 'no-store' })
       .then((res) => res.json())
@@ -132,7 +183,7 @@ export default function CashMemoBuilderPage() {
         if (d?.nextNumber) setBillNumber(String(d.nextNumber));
       })
       .catch(() => setBillNumber('1'));
-  }, []);
+  }, [fetchRates]);
 
   // Customer search autocomplete
   useEffect(() => {
@@ -148,7 +199,7 @@ export default function CashMemoBuilderPage() {
           if (Array.isArray(rows)) setCustomerResults(rows);
         })
         .catch(() => {});
-    }, 180);
+    }, 150);
     return () => clearTimeout(handle);
   }, [customerSearch]);
 
@@ -167,6 +218,19 @@ export default function CashMemoBuilderPage() {
     setSaveSuccess(null);
   };
 
+  const fillWalkInCustomer = () => {
+    setCustomerId(null);
+    setCustomerCode('');
+    setCustomerName('Walk-in Cash Customer');
+    setCustomerPhone('');
+    setCustomerEmail('');
+    setCustomerAddress('Naubatpur Counter');
+    setOldDues(0);
+    setPriorLdt(null);
+    setCustomerSearch('');
+    setShowDropdown(false);
+  };
+
   const clearCustomerSelection = () => {
     setCustomerId(null);
     setCustomerCode('');
@@ -178,37 +242,46 @@ export default function CashMemoBuilderPage() {
     setPriorLdt(null);
   };
 
-  // Recalculate single 8-column line item
+  // Core item auto-calculator (handles per_gram, flat, percent, and touch% for old gold)
   const updateItem = (index: number, patch: Partial<BuilderItem>) => {
     setItems((prev) =>
       prev.map((it, idx) => {
         if (idx !== index) return it;
         const next: BuilderItem = { ...it, ...patch };
 
-        // Auto-sync net_wt when gross_wt or less_wt changes (unless net_wt explicitly edited)
+        // Auto-fill live rate when purity changes
+        if ('purity' in patch && patch.purity && !('rate' in patch)) {
+          const liveRate = getRateForPurity(patch.purity);
+          if (liveRate > 0 || patch.purity === 'Service') {
+            next.rate = liveRate;
+          }
+        }
+
+        // Auto-sync net_wt when gross_wt or less_wt changes
         if ('gross_wt' in patch || 'less_wt' in patch) {
           next.net_wt = Number((Number(next.gross_wt || 0) - Number(next.less_wt || 0)).toFixed(3));
         }
 
         // Recalculate making charge unless making_charge directly edited
+        const absNet = Math.abs(Number(next.net_wt || 0));
+        const rate = Number(next.rate || 0);
+        const metalValAbs = absNet * rate;
+
         if (!('making_charge' in patch)) {
           if (next.making_charge_type === 'per_gram') {
-            next.making_charge = Number(
-              (Math.abs(Number(next.net_wt || 0)) * Number(next.making_charge_rate || 0)).toFixed(2)
-            );
+            next.making_charge = Number((absNet * Number(next.making_charge_rate || 0)).toFixed(2));
+          } else if (next.making_charge_type === 'percent') {
+            next.making_charge = Number((metalValAbs * (Number(next.making_charge_rate || 0) / 100)).toFixed(2));
           } else {
             next.making_charge = Number(Number(next.making_charge_rate || 0).toFixed(2));
           }
-        } else {
-          // Direct flat edit updates making_charge_rate if flat
-          if (next.making_charge_type === 'flat') {
-            next.making_charge_rate = Number(next.making_charge || 0);
-          }
+        } else if (next.making_charge_type === 'flat') {
+          next.making_charge_rate = Number(next.making_charge || 0);
         }
 
-        // Auto-update amount unless manual override is toggled on
+        // Auto-update line total Amount unless manually overridden
         if (!next.manual_amount_override && !('amount' in patch)) {
-          const netVal = Number(next.net_wt || 0) * Number(next.rate || 0);
+          const netVal = Number(next.net_wt || 0) * rate;
           const signMaking =
             Number(next.net_wt || 0) < 0 ? -Math.abs(Number(next.making_charge || 0)) : Number(next.making_charge || 0);
           next.amount = Number((netVal + signMaking).toFixed(2));
@@ -219,27 +292,74 @@ export default function CashMemoBuilderPage() {
     );
   };
 
-  const addItem = (preset: 'gold' | 'silver' | 'deduction') => {
-    const g22 = rates?.gold_22k_10g ? Math.round(Number(rates.gold_22k_10g) / 10) : 0;
-    const s1g = rates?.silver_1g ? Number(rates.silver_1g) : 0;
-
-    const nextSr = items.length + 1;
-    const item = createEmptyItem(nextSr, preset === 'silver' ? s1g : g22);
-    if (preset === 'silver') {
-      item.purity = '925 Silver';
-    } else if (preset === 'deduction') {
-      item.description = 'Old Gold / Deduction';
-      item.purity = 'Old Metal';
-      item.pcs = 1;
-      item.gross_wt = 0;
-      item.net_wt = 0;
+  // Apply Old Gold Touch % helper on a row -> converts Gross Wt * (Touch% / 100) into negative Net Wt credit
+  const applyOldGoldTouch = (idx: number, touchPct: number) => {
+    const it = items[idx];
+    const absGross = Math.abs(Number(it.gross_wt || 0));
+    if (absGross <= 0) {
+      alert('कृपया पहले Gross Wt दर्ज करें (Enter Gross Weight first)');
+      return;
     }
-    setItems([...items, item]);
+    const pureNet = Number((-(absGross * (touchPct / 100))).toFixed(3));
+    const gold24 = getRateForPurity('24K (999)') || it.rate;
+    updateItem(idx, {
+      gross_wt: -absGross,
+      net_wt: pureNet,
+      rate: gold24,
+      making_charge_type: 'flat',
+      making_charge_rate: 0,
+      making_charge: 0,
+      touch_percent: touchPct,
+      manual_amount_override: false,
+      amount: Number((pureNet * gold24).toFixed(2)),
+    });
+  };
+
+  // Apply 1-tap preset chip
+  const applyPresetChip = (preset: (typeof QUICK_ITEM_PRESETS)[number]) => {
+    const rate =
+      preset.metal === 'old'
+        ? getRateForPurity('24K (999)')
+        : preset.metal === 'silver'
+        ? getRateForPurity('925 Silver')
+        : preset.metal === '24k'
+        ? getRateForPurity('24K (999)')
+        : preset.metal === '18k'
+        ? getRateForPurity('18K (750)')
+        : preset.purity === 'Service'
+        ? 0
+        : getRateForPurity('22K (916)');
+
+    // If last row has empty description, populate it instead of appending extra empty row
+    const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0);
+    if (emptyIdx >= 0) {
+      updateItem(emptyIdx, {
+        description: preset.description,
+        purity: preset.purity,
+        rate,
+        making_charge_type: preset.defaultMakingType,
+        show_advanced: preset.metal === 'old',
+      });
+    } else {
+      const nextSr = items.length + 1;
+      const newItem = createEmptyItem(nextSr, rate);
+      newItem.description = preset.description;
+      newItem.purity = preset.purity;
+      newItem.making_charge_type = preset.defaultMakingType;
+      newItem.show_advanced = preset.metal === 'old';
+      setItems([...items, newItem]);
+    }
+  };
+
+  const addEmptyRow = () => {
+    const g22 = getRateForPurity('22K (916)');
+    setItems([...items, createEmptyItem(items.length + 1, g22)]);
   };
 
   const removeItem = (index: number) => {
     if (items.length <= 1) {
-      alert('कम से कम एक पंक्ति होना आवश्यक है (At least 1 row is required)');
+      const g22 = getRateForPurity('22K (916)');
+      setItems([createEmptyItem(1, g22)]);
       return;
     }
     const filtered = items
@@ -248,10 +368,53 @@ export default function CashMemoBuilderPage() {
     setItems(filtered);
   };
 
-  // Reset form for fresh bill (Zero dummy data)
+  // Budget-to-Weight reverse math
+  const budgetRate = getRateForPurity(budgetPurity) || 1;
+  const effectivePerGramCost =
+    budgetMakingType === 'per_gram'
+      ? budgetRate + Number(budgetMakingVal || 0)
+      : budgetRate * (1 + Number(budgetMakingVal || 0) / 100);
+  const computedBudgetGrams =
+    effectivePerGramCost > 0 ? Number((Number(budgetRs || 0) / effectivePerGramCost).toFixed(3)) : 0;
+
+  const addBudgetItemToBill = () => {
+    if (computedBudgetGrams <= 0) return;
+    const rate = getRateForPurity(budgetPurity);
+    const mRate = Number(budgetMakingVal || 0);
+    const mCharge =
+      budgetMakingType === 'per_gram'
+        ? Number((computedBudgetGrams * mRate).toFixed(2))
+        : Number((computedBudgetGrams * rate * (mRate / 100)).toFixed(2));
+    const amt = Number((computedBudgetGrams * rate + mCharge).toFixed(2));
+
+    const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0);
+    const patch: Partial<BuilderItem> = {
+      description: `${budgetPurity.split(' ')[0]} Jewellery`,
+      purity: budgetPurity,
+      pcs: 1,
+      gross_wt: computedBudgetGrams,
+      less_wt: 0,
+      net_wt: computedBudgetGrams,
+      rate,
+      making_charge_type: budgetMakingType,
+      making_charge_rate: mRate,
+      making_charge: mCharge,
+      amount: amt,
+    };
+
+    if (emptyIdx >= 0) {
+      updateItem(emptyIdx, patch);
+    } else {
+      const row = createEmptyItem(items.length + 1, rate);
+      setItems([...items, { ...row, ...patch }]);
+    }
+    setShowBudgetCalc(false);
+  };
+
+  // Clear form
   const handleClearForm = () => {
     clearCustomerSelection();
-    const g22 = rates?.gold_22k_10g ? Math.round(Number(rates.gold_22k_10g) / 10) : 0;
+    const g22 = getRateForPurity('22K (916)');
     setItems([createEmptyItem(1, g22)]);
     setDiscountAmount(0);
     setApplyGst(false);
@@ -290,6 +453,7 @@ export default function CashMemoBuilderPage() {
   const combinedTotal = Number((currentBillTotal + Number(oldDues || 0)).toFixed(2));
   const numReceived = Math.max(0, Number(amountReceived || 0));
   const autoFinalDues = Number(Math.max(0, combinedTotal - numReceived).toFixed(2));
+  const changeReturn = numReceived > combinedTotal ? Number((numReceived - combinedTotal).toFixed(2)) : 0;
   const finalDues = manualDuesOverride ? Number(customFinalDues || 0) : autoFinalDues;
   const isManualDuesDivergent = manualDuesOverride && Math.abs(finalDues - autoFinalDues) > 0.01;
   const effectiveLdt = numReceived > 0 ? billDate : priorLdt;
@@ -315,7 +479,7 @@ export default function CashMemoBuilderPage() {
     current_bill_total: currentBillTotal,
     old_dues: oldDues,
     combined_total: combinedTotal,
-    amount_received: numReceived,
+    amount_received: Math.min(combinedTotal, numReceived) || numReceived,
     last_deposit_date: effectiveLdt,
     final_dues: finalDues,
     manual_dues_override: manualDuesOverride,
@@ -324,22 +488,18 @@ export default function CashMemoBuilderPage() {
     notes,
   };
 
-  // Save atomically to Neon/Postgres
   const saveBillToDatabase = async () => {
-    if (!customerName.trim()) {
-      alert('कृपया ग्राहक का नाम दर्ज करें (Please enter Customer Name)');
-      return null;
-    }
+    const finalName = customerName.trim() || 'Walk-in Cash Customer';
     const validItems = items.filter((it) => it.description.trim().length > 0);
     if (validItems.length === 0) {
-      alert('कृपया कम से कम एक आभूषण विवरण दर्ज करें (Enter at least one ornament description)');
+      alert('कृपया कम से कम एक आभूषण विवरण दर्ज करें (Enter or tap a quick ornament item)');
       return null;
     }
 
     const payload = {
       customer_id: customerId,
       customer_code: customerCode ? Number(customerCode) : undefined,
-      customer_name: customerName.trim(),
+      customer_name: finalName,
       customer_phone: customerPhone.trim() || '9999999999',
       customer_email: customerEmail.trim() || null,
       customer_address: customerAddress.trim() || 'Naubatpur',
@@ -352,7 +512,7 @@ export default function CashMemoBuilderPage() {
       round_off: effectiveRoundOff,
       apply_gst: applyGst,
       old_dues: Number(oldDues || 0),
-      amount_received: numReceived,
+      amount_received: numReceived > combinedTotal && !manualDuesOverride ? combinedTotal : numReceived,
       final_dues: finalDues,
       manual_dues_override: manualDuesOverride,
       payment_mode: paymentMode,
@@ -375,7 +535,7 @@ export default function CashMemoBuilderPage() {
     setBillNumber(saved.receipt_number);
     if (saved.customer_code) setCustomerCode(String(saved.customer_code));
     if (saved.customer_id) setCustomerId(saved.customer_id);
-    setSaveSuccess(`${saved.memo_type} #${saved.receipt_number} सुरक्षित सहेजा गया!`);
+    setSaveSuccess(`CASH MEMO #${saved.receipt_number} सुरक्षित सहेजा गया!`);
     return saved;
   };
 
@@ -395,7 +555,7 @@ export default function CashMemoBuilderPage() {
     try {
       const saved = lastSaved || (await saveBillToDatabase());
       if (!saved) return;
-      const filename = `${saved.receipt_number}_${customerName || 'Customer'}`;
+      const filename = `${saved.receipt_number}_${saved.customer_name || 'Customer'}`;
       await exportElementToPdf('jewelleryMemo', filename);
     } catch (err: any) {
       alert(err.message || 'PDF बनाने में त्रुटि हुई');
@@ -463,14 +623,22 @@ export default function CashMemoBuilderPage() {
 
   return (
     <div className="flex flex-col w-full pb-20">
+      {/* Inline Live Bullion Rate Bar (Always Visible & Editable) */}
+      <div className="no-print -mx-space-md">
+        <RateTicker rates={rates} onRatesUpdated={fetchRates} />
+      </div>
+
       {/* Top Action Bar */}
       <div className="py-space-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-2 border-b border-surface-container-low mb-space-md no-print">
         <div>
-          <h1 className="font-headline-md text-headline-md font-bold text-on-surface">
-            कम्प्यूटराइज्ड बिल व खाता • Receipt Builder
+          <h1 className="font-headline-md text-headline-md font-bold text-on-surface flex items-center gap-2">
+            <span>तुरंत बिल बनाएं • Smart Cash Memo</span>
+            <span className="px-2 py-0.5 rounded bg-secondary/15 text-secondary text-xs font-mono">
+              Sr. #{billNumber || '1'}
+            </span>
           </h1>
           <p className="font-label-sm text-label-sm text-on-surface-variant">
-            8-column item entry, auto khata carryover, live preview, PDF &amp; private /r/[token] share.
+            1-tap presets, live rates, auto math — no external calculator needed.
           </p>
         </div>
 
@@ -478,7 +646,7 @@ export default function CashMemoBuilderPage() {
           <button
             type="button"
             onClick={handleClearForm}
-            className="px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 transition-all text-xs"
+            className="px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 text-xs"
           >
             <span className="material-symbols-outlined text-[16px]">refresh</span>
             <span>नया बिल</span>
@@ -488,26 +656,26 @@ export default function CashMemoBuilderPage() {
             type="button"
             disabled={saving}
             onClick={handleSaveOnly}
-            className="px-3 py-1.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed hover:opacity-90 font-label-sm font-bold flex items-center gap-1 transition-all text-xs shadow-sm"
+            className="px-3 py-1.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed hover:opacity-90 font-label-sm font-bold flex items-center gap-1 text-xs shadow-sm"
           >
             <span className="material-symbols-outlined text-[16px]">save</span>
-            <span>{saving ? 'सहेज रहे...' : 'बिल सहेजें'}</span>
+            <span>{saving ? 'सहेज रहे...' : 'सहेजें (Save)'}</span>
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={handleWhatsApp}
-            className="px-2.5 py-1.5 rounded-lg bg-[#166534] text-white hover:bg-[#14532d] font-label-sm font-semibold flex items-center gap-1 transition-all text-xs"
+            className="px-2.5 py-1.5 rounded-lg bg-[#166534] text-white hover:bg-[#14532d] font-label-sm font-semibold text-xs"
           >
-            <span>WhatsApp</span>
+            WhatsApp
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={handleEmail}
-            className="px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 transition-all text-xs border border-outline-variant/40"
+            className="px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-sm font-semibold flex items-center gap-1 text-xs border border-outline-variant/40"
           >
             <span className="material-symbols-outlined text-[15px] text-secondary">mail</span>
             <span>Email</span>
@@ -517,7 +685,7 @@ export default function CashMemoBuilderPage() {
             type="button"
             disabled={saving}
             onClick={handleExportPdf}
-            className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary hover:bg-secondary/90 font-label-sm font-semibold flex items-center gap-1 transition-all text-xs shadow-sm"
+            className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary hover:bg-secondary/90 font-label-sm font-semibold flex items-center gap-1 text-xs shadow-sm"
           >
             <span className="material-symbols-outlined text-[16px]">download</span>
             <span>PDF</span>
@@ -527,7 +695,7 @@ export default function CashMemoBuilderPage() {
             type="button"
             disabled={saving}
             onClick={handlePrint}
-            className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-sm font-semibold flex items-center gap-1 transition-all text-xs"
+            className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-sm font-semibold flex items-center gap-1 text-xs"
           >
             <span className="material-symbols-outlined text-[16px]">print</span>
             <span>प्रिंट</span>
@@ -562,69 +730,33 @@ export default function CashMemoBuilderPage() {
         </div>
       )}
 
-      {/* 2-Column Workspace: Left Form Builder, Right Live Computerized Voucher */}
+      {/* 2-Column Workspace: Fast Builder Left | Live Cash Memo Right */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* LEFT COLUMN */}
-        <div className="xl:col-span-6 space-y-4 no-print">
-          {/* 1. Date, Time & Sr. No. */}
-          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
+        <div className="xl:col-span-6 space-y-3.5 no-print">
+          {/* 1. Customer & Walk-in Card (Minimal Necessary Fields Front & Center) */}
+          <div className="rounded-xl bg-surface-container-lowest p-3.5 shadow-sm border border-surface-container-low space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container-low pb-2">
               <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[18px] text-secondary">receipt_long</span>
-                मेमो विवरण (Memo Header)
-              </span>
-              <span className="px-2.5 py-0.5 rounded-md bg-secondary text-on-secondary text-[10px] font-bold tracking-wider">
-                CASH MEMO
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] text-outline mb-0.5">Sr. No. / Memo No.</label>
-                <input
-                  type="text"
-                  value={billNumber}
-                  onChange={(e) => setBillNumber(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono font-bold text-secondary border border-surface-container focus:border-secondary focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-outline mb-0.5">Date ({formatDateDDMMYYYY(billDate)})</label>
-                <input
-                  type="date"
-                  value={billDate}
-                  onChange={(e) => setBillDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-outline mb-0.5">Time (HH:MM:SS)</label>
-                <input
-                  type="text"
-                  value={billTime}
-                  onChange={(e) => setBillTime(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Customer Search & Khata Identifier Block */}
-          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
-            <div className="flex items-center justify-between border-b border-surface-container-low pb-2">
-              <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[18px] text-secondary">person_search</span>
-                ग्राहक व खाता पहचान (Customer &amp; Khata)
+                ग्राहक (Customer)
               </span>
-              {customerId && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={clearCustomerSelection}
-                  className="text-[11px] text-error font-semibold hover:underline"
+                  onClick={fillWalkInCustomer}
+                  className="px-2 py-0.5 rounded bg-secondary-container/50 text-on-secondary-fixed-variant text-[11px] font-bold hover:bg-secondary-container transition-all"
                 >
-                  नए ग्राहक चुनें (Clear)
+                  ⚡ नकद ग्राहक (Walk-in)
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setShowMoreHeader(!showMoreHeader)}
+                  className="text-[11px] font-semibold text-secondary hover:underline"
+                >
+                  {showMoreHeader ? 'कम विकल्प' : '+ Sr/Date/Email'}
+                </button>
+              </div>
             </div>
 
             {/* Search Existing Customer */}
@@ -638,7 +770,7 @@ export default function CashMemoBuilderPage() {
                   setCustomerSearch(e.target.value);
                   setShowDropdown(true);
                 }}
-                placeholder="पुराने ग्राहक खोजें (नाम, कोड जैसे 1001, मोबाइल)..."
+                placeholder="पुराने ग्राहक खोजें (नाम, कोड, मोबाइल) — पुराना बकाया अपने आप आएगा..."
                 className="w-full pl-8 pr-3 py-1.5 bg-surface-container-low rounded-lg text-xs text-on-surface border border-outline-variant/50 focus:border-secondary focus:outline-none"
               />
               {showDropdown && customerResults.length > 0 && (
@@ -660,14 +792,13 @@ export default function CashMemoBuilderPage() {
                         </span>
                       </div>
                       <div className="text-right">
-                        <span className={`font-mono font-bold ${Number(c.running_due_balance || 0) > 0 ? 'text-error' : 'text-emerald-700'}`}>
+                        <span
+                          className={`font-mono font-bold ${
+                            Number(c.running_due_balance || 0) > 0 ? 'text-error' : 'text-emerald-700'
+                          }`}
+                        >
                           Due: ₹{Number(c.running_due_balance || 0).toLocaleString('en-IN')}
                         </span>
-                        {c.last_deposit_date && (
-                          <span className="block text-[10px] text-outline">
-                            LDT: {formatDateDDMMYYYY(c.last_deposit_date)}
-                          </span>
-                        )}
                       </div>
                     </button>
                   ))}
@@ -675,140 +806,251 @@ export default function CashMemoBuilderPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-12 gap-2.5">
-              <div className="col-span-8">
-                <label className="block text-[11px] text-outline mb-0.5">ग्राहक नाम (Customer Name) *</label>
+            {/* Core 3 Essential Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[10px] text-outline mb-0.5">नाम (Name)</label>
                 <input
                   type="text"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="जैसे MANISH JI"
+                  placeholder="MANISH JI / Walk-in"
                   className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-semibold text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
                 />
               </div>
-              <div className="col-span-4">
-                <label className="block text-[11px] text-outline mb-0.5">Code (Auto/Edit)</label>
-                <input
-                  type="number"
-                  value={customerCode}
-                  onChange={(e) => setCustomerCode(e.target.value)}
-                  placeholder="Auto"
-                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono font-bold text-secondary border border-surface-container focus:border-secondary focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] text-outline mb-0.5">मोबाइल नंबर (Phone +91)</label>
+                <label className="block text-[10px] text-outline mb-0.5">मोबाइल (Phone)</label>
                 <input
                   type="tel"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="10-digit mobile"
+                  placeholder="10-digit (Optional)"
                   className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-outline mb-0.5">ईमेल (Optional, PDF Email)</label>
+                <label className="block text-[10px] text-outline mb-0.5">पता (Address)</label>
                 <input
-                  type="email"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="customer@email.com"
+                  type="text"
+                  value={customerAddress}
+                  onChange={(e) => setCustomerAddress(e.target.value)}
+                  placeholder="Naubatpur (Optional)"
                   className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] text-outline mb-0.5">पता (Village / Town / District)</label>
-              <input
-                type="text"
-                value={customerAddress}
-                onChange={(e) => setCustomerAddress(e.target.value)}
-                placeholder="जैसे Naubatpur, Patna, Bihar"
-                className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
-              />
-            </div>
+            {/* Collapsible Secondary Header / Contact Fields */}
+            {showMoreHeader && (
+              <div className="pt-2 border-t border-surface-container-low grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div>
+                  <label className="block text-[10px] text-outline mb-0.5">Cust. Code</label>
+                  <input
+                    type="number"
+                    value={customerCode}
+                    onChange={(e) => setCustomerCode(e.target.value)}
+                    placeholder="Auto"
+                    className="w-full px-2 py-1 bg-surface-container-low rounded text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-outline mb-0.5">Email</label>
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full px-2 py-1 bg-surface-container-low rounded text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-outline mb-0.5">Sr. No.</label>
+                  <input
+                    type="text"
+                    value={billNumber}
+                    onChange={(e) => setBillNumber(e.target.value)}
+                    className="w-full px-2 py-1 bg-surface-container-low rounded text-xs font-mono font-bold text-secondary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-outline mb-0.5">Date</label>
+                  <input
+                    type="date"
+                    value={billDate}
+                    onChange={(e) => setBillDate(e.target.value)}
+                    className="w-full px-2 py-1 bg-surface-container-low rounded text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-outline mb-0.5">Time</label>
+                  <input
+                    type="text"
+                    value={billTime}
+                    onChange={(e) => setBillTime(e.target.value)}
+                    className="w-full px-2 py-1 bg-surface-container-low rounded text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* 3. 8-Column Ornament Items Builder */}
-          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
+          {/* 2. Ornament Items + 1-Tap Chips + Zero-Calculator Budget Tool */}
+          <div className="rounded-xl bg-surface-container-lowest p-3.5 shadow-sm border border-surface-container-low space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container-low pb-2">
               <span className="font-title-sm font-semibold text-on-surface flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[18px] text-secondary">diamond</span>
-                8-कॉलम आभूषण तालिका (Items)
+                आभूषण जोड़ें (Items)
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => addItem('gold')}
-                  className="px-2 py-1 rounded bg-secondary-container/40 text-on-secondary-fixed-variant text-xs font-bold hover:bg-secondary-container/70"
+                  onClick={() => setShowBudgetCalc(!showBudgetCalc)}
+                  className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition-all ${
+                    showBudgetCalc
+                      ? 'bg-secondary text-on-secondary'
+                      : 'bg-secondary-container/40 text-on-secondary-fixed-variant hover:bg-secondary-container/70'
+                  }`}
                 >
-                  + Gold
+                  <span className="material-symbols-outlined text-[14px]">calculate</span>
+                  <span>बजट → वज़न</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => addItem('silver')}
-                  className="px-2 py-1 rounded bg-surface-container text-on-surface text-xs font-bold hover:bg-surface-container-high"
+                  onClick={addEmptyRow}
+                  className="px-2.5 py-1 rounded bg-surface-container text-on-surface text-xs font-bold hover:bg-surface-container-high"
                 >
-                  + Silver
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addItem('deduction')}
-                  className="px-2 py-1 rounded bg-error-container/20 text-error text-xs font-bold hover:bg-error-container/30"
-                >
-                  + Return/Less
+                  + नई पंक्ति (Add Row)
                 </button>
               </div>
             </div>
 
-            <div className="space-y-3">
+            {/* 1-Tap Quick Ornament Presets */}
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_ITEM_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => applyPresetChip(preset)}
+                  className={`px-2 py-1 rounded-full text-[11px] font-semibold border transition-all ${
+                    preset.metal === 'old'
+                      ? 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
+                      : preset.metal === 'silver'
+                      ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
+                      : 'bg-amber-50 text-[#7c5800] border-amber-300 hover:bg-amber-100'
+                  }`}
+                >
+                  + {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Built-In Budget-to-Weight Smart Calculator */}
+            {showBudgetCalc && (
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2 animate-fadeIn">
+                <div className="flex justify-between items-center text-xs font-bold text-[#7c5800]">
+                  <span>💡 स्मार्ट बजट कैलकुलेटर (बिना कैलकुलेटर वज़न निकालें)</span>
+                  <button type="button" onClick={() => setShowBudgetCalc(false)} className="text-slate-500">
+                    ✕
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-600 mb-0.5">ग्राहक का बजट (₹)</label>
+                    <input
+                      type="number"
+                      value={budgetRs}
+                      onChange={(e) => setBudgetRs(Number(e.target.value))}
+                      className="w-full px-2 py-1 bg-white rounded border border-amber-300 text-xs font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-600 mb-0.5">शुद्धता (Rate: ₹{budgetRate}/g)</label>
+                    <select
+                      value={budgetPurity}
+                      onChange={(e) => setBudgetPurity(e.target.value)}
+                      className="w-full px-2 py-1 bg-white rounded border border-amber-300 text-xs"
+                    >
+                      <option value="22K (916)">22K (916)</option>
+                      <option value="24K (999)">24K (999)</option>
+                      <option value="18K (750)">18K (750)</option>
+                      <option value="925 Silver">925 Silver</option>
+                    </select>
+                  </div>
+                  <div>
+                    <div className="flex justify-between mb-0.5">
+                      <label className="text-[10px] text-slate-600">मज़दूरी</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBudgetMakingType(budgetMakingType === 'per_gram' ? 'percent' : 'per_gram')
+                        }
+                        className="text-[10px] font-bold text-[#7c5800] underline"
+                      >
+                        {budgetMakingType === 'per_gram' ? '₹/g' : '%'}
+                      </button>
+                    </div>
+                    <input
+                      type="number"
+                      value={budgetMakingVal}
+                      onChange={(e) => setBudgetMakingVal(Number(e.target.value))}
+                      className="w-full px-2 py-1 bg-white rounded border border-amber-300 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-end">
+                    <button
+                      type="button"
+                      onClick={addBudgetItemToBill}
+                      className="w-full py-1.5 rounded bg-[#7c5800] text-white text-xs font-bold hover:opacity-90"
+                    >
+                      + {computedBudgetGrams.toFixed(3)}g जोड़ें
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Item Rows */}
+            <div className="space-y-2.5">
               {items.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-2"
+                  className="p-2.5 rounded-xl bg-surface-container-low border border-surface-container space-y-2"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-secondary">Sr. No. {item.sr_no}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-secondary">#{item.sr_no}</span>
                     <div className="flex items-center gap-2">
-                      <label className="flex items-center gap-1 text-[10px] text-outline cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={item.manual_amount_override}
-                          onChange={(e) =>
-                            updateItem(idx, { manual_amount_override: e.target.checked })
-                          }
-                        />
-                        <span>Manual Amount</span>
-                      </label>
+                      <button
+                        type="button"
+                        onClick={() => updateItem(idx, { show_advanced: !item.show_advanced })}
+                        className="text-[10px] font-semibold text-secondary hover:underline"
+                      >
+                        {item.show_advanced ? 'कम विकल्प' : 'Touch% / Less Wt / HUID'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => removeItem(idx)}
-                        className="text-error hover:bg-error-container/20 p-1 rounded"
-                        title="Remove row"
+                        className="text-error hover:bg-error-container/20 p-0.5 rounded"
+                        title="Remove"
                       >
                         <span className="material-symbols-outlined text-[16px]">delete</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Description, Purity, HUID, Pcs */}
-                  <div className="grid grid-cols-12 gap-2">
-                    <div className="col-span-5">
+                  {/* Description, Purity, Pcs */}
+                  <div className="grid grid-cols-12 gap-1.5">
+                    <div className="col-span-6">
                       <label className="block text-[10px] text-outline mb-0.5">Description *</label>
                       <input
                         type="text"
                         value={item.description}
                         onChange={(e) => updateItem(idx, { description: e.target.value })}
-                        placeholder="22K Gold Ring / Payal"
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs text-on-surface"
+                        placeholder="जैसे Gold Ring / Payal"
+                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs font-medium text-on-surface"
                       />
                     </div>
-                    <div className="col-span-3">
-                      <label className="block text-[10px] text-outline mb-0.5">Purity</label>
+                    <div className="col-span-4">
+                      <label className="block text-[10px] text-outline mb-0.5">Purity (Auto Rate)</label>
                       <select
                         value={item.purity}
                         onChange={(e) => updateItem(idx, { purity: e.target.value })}
@@ -820,17 +1062,8 @@ export default function CashMemoBuilderPage() {
                         <option value="999 Fine">999 Fine</option>
                         <option value="925 Silver">925 Silver</option>
                         <option value="Old Metal">Old Metal</option>
+                        <option value="Service">Repair / Service</option>
                       </select>
-                    </div>
-                    <div className="col-span-2">
-                      <label className="block text-[10px] text-outline mb-0.5">HUID</label>
-                      <input
-                        type="text"
-                        value={item.huid}
-                        onChange={(e) => updateItem(idx, { huid: e.target.value })}
-                        placeholder="Optional"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
-                      />
                     </div>
                     <div className="col-span-2">
                       <label className="block text-[10px] text-outline mb-0.5">Pcs</label>
@@ -839,79 +1072,61 @@ export default function CashMemoBuilderPage() {
                         min={0}
                         value={item.pcs}
                         onChange={(e) => updateItem(idx, { pcs: Number(e.target.value) })}
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-center text-on-surface"
                       />
                     </div>
                   </div>
 
-                  {/* Gross Wt, Less Wt, Net Wt, Rate, Making, Amount */}
-                  <div className="grid grid-cols-6 gap-1.5">
-                    <div>
-                      <label className="block text-[10px] text-outline mb-0.5">Gross Wt</label>
+                  {/* Weight, Rate, Making (3 modes: ₹/g | Flat | %), Amount */}
+                  <div className="grid grid-cols-12 gap-1.5">
+                    <div className="col-span-3">
+                      <label className="block text-[10px] text-outline mb-0.5">Wt (g)</label>
                       <input
                         type="number"
                         step="0.001"
                         value={item.gross_wt === 0 ? '' : item.gross_wt}
                         onChange={(e) =>
-                          updateItem(idx, { gross_wt: e.target.value === '' ? 0 : Number(e.target.value) })
+                          updateItem(idx, {
+                            gross_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                          })
                         }
                         placeholder="0.000"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
+                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-on-surface"
                       />
                     </div>
-                    <div>
-                      <label className="block text-[10px] text-outline mb-0.5">Less Wt</label>
-                      <input
-                        type="number"
-                        step="0.001"
-                        value={item.less_wt === 0 ? '' : item.less_wt}
-                        onChange={(e) =>
-                          updateItem(idx, { less_wt: e.target.value === '' ? 0 : Number(e.target.value) })
-                        }
-                        placeholder="0.000"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-outline mb-0.5">Net Wt</label>
-                      <input
-                        type="number"
-                        step="0.001"
-                        value={item.net_wt === 0 ? '' : item.net_wt}
-                        onChange={(e) =>
-                          updateItem(idx, { net_wt: e.target.value === '' ? 0 : Number(e.target.value) })
-                        }
-                        placeholder="0.000"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
-                      />
-                    </div>
-                    <div>
+                    <div className="col-span-3">
                       <label className="block text-[10px] text-outline mb-0.5">Rate ₹/g</label>
                       <input
                         type="number"
                         step="any"
                         value={item.rate === 0 ? '' : item.rate}
                         onChange={(e) =>
-                          updateItem(idx, { rate: e.target.value === '' ? 0 : Number(e.target.value) })
+                          updateItem(idx, {
+                            rate: e.target.value === '' ? 0 : Number(e.target.value),
+                          })
                         }
                         placeholder="0"
                         className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
                       />
                     </div>
-                    <div>
+                    <div className="col-span-3">
                       <div className="flex items-center justify-between mb-0.5">
                         <label className="text-[10px] text-outline">Making</label>
                         <button
                           type="button"
-                          onClick={() =>
-                            updateItem(idx, {
-                              making_charge_type:
-                                item.making_charge_type === 'flat' ? 'per_gram' : 'flat',
-                            })
-                          }
-                          className="text-[9px] font-bold text-secondary hover:underline"
+                          onClick={() => {
+                            const order: Array<'per_gram' | 'flat' | 'percent'> = ['per_gram', 'flat', 'percent'];
+                            const nextMode = order[(order.indexOf(item.making_charge_type) + 1) % 3];
+                            updateItem(idx, { making_charge_type: nextMode });
+                          }}
+                          className="px-1 rounded bg-secondary/15 text-[9px] font-bold text-secondary"
+                          title="बदलें: प्रति ग्राम (₹/g) / एकमुश्त (Flat) / प्रतिशत (%)"
                         >
-                          {item.making_charge_type === 'flat' ? 'Flat' : '₹/g'}
+                          {item.making_charge_type === 'flat'
+                            ? 'Flat'
+                            : item.making_charge_type === 'percent'
+                            ? '% Val'
+                            : '₹/g'}
                         </button>
                       </div>
                       <input
@@ -923,157 +1138,265 @@ export default function CashMemoBuilderPage() {
                             making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
                           })
                         }
-                        placeholder={item.making_charge_type === 'flat' ? 'Flat ₹' : '₹/g'}
+                        placeholder={
+                          item.making_charge_type === 'flat'
+                            ? 'Flat ₹'
+                            : item.making_charge_type === 'percent'
+                            ? 'e.g. 10%'
+                            : '₹/g'
+                        }
                         className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
                       />
                     </div>
-                    <div>
-                      <label className="block text-[10px] text-outline mb-0.5">Amount ₹</label>
+                    <div className="col-span-3">
+                      <label className="block text-[10px] text-outline mb-0.5">
+                        Amount ₹
+                        {item.making_charge > 0 && item.making_charge_type !== 'flat' && (
+                          <span className="text-[9px] text-secondary ml-1">
+                            (+₹{Math.round(item.making_charge)})
+                          </span>
+                        )}
+                      </label>
                       <input
                         type="number"
                         step="any"
-                        readOnly={!item.manual_amount_override}
-                        value={item.amount}
+                        value={item.amount === 0 ? '' : item.amount}
                         onChange={(e) =>
-                          updateItem(idx, { amount: e.target.value === '' ? 0 : Number(e.target.value) })
+                          updateItem(idx, {
+                            amount: e.target.value === '' ? 0 : Number(e.target.value),
+                            manual_amount_override: true,
+                          })
                         }
-                        className={`w-full px-1.5 py-1.5 rounded text-xs font-mono font-bold text-right ${
-                          item.manual_amount_override
-                            ? 'bg-surface-container-lowest border border-secondary text-on-surface'
-                            : 'bg-surface-container text-on-surface'
-                        }`}
+                        placeholder="0.00"
+                        className="w-full px-1.5 py-1.5 bg-surface-container rounded text-xs font-mono font-bold text-right text-on-surface"
                       />
                     </div>
                   </div>
+
+                  {/* Optional Advanced Row Controls: Less Wt, Net Wt, HUID, Old Gold Touch % */}
+                  {item.show_advanced && (
+                    <div className="pt-2 border-t border-surface-container grid grid-cols-12 gap-1.5 items-end">
+                      <div className="col-span-3">
+                        <label className="block text-[9px] text-outline mb-0.5">Less Wt (g)</label>
+                        <input
+                          type="number"
+                          step="0.001"
+                          value={item.less_wt === 0 ? '' : item.less_wt}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              less_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                            })
+                          }
+                          placeholder="0.000"
+                          className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <label className="block text-[9px] text-outline mb-0.5">Net Wt (g)</label>
+                        <input
+                          type="number"
+                          step="0.001"
+                          value={item.net_wt}
+                          onChange={(e) =>
+                            updateItem(idx, { net_wt: Number(e.target.value) })
+                          }
+                          className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <label className="block text-[9px] text-outline mb-0.5">HUID</label>
+                        <input
+                          type="text"
+                          value={item.huid}
+                          onChange={(e) => updateItem(idx, { huid: e.target.value })}
+                          placeholder="HUID"
+                          className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <div className="flex items-center justify-between mb-0.5">
+                          <label className="text-[9px] text-error font-bold">Touch %</label>
+                          <button
+                            type="button"
+                            onClick={() => applyOldGoldTouch(idx, Number(item.touch_percent || 80))}
+                            className="text-[9px] font-bold text-error underline"
+                          >
+                            Apply (-)
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          value={item.touch_percent || ''}
+                          onChange={(e) =>
+                            updateItem(idx, { touch_percent: Number(e.target.value) })
+                          }
+                          placeholder="80%"
+                          className="w-full px-1.5 py-1 bg-error-container/10 border border-error/30 rounded text-xs font-mono text-error"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
-
-            {/* Live Item Weight & Subtotal Strip */}
-            <div className="p-2.5 rounded-lg bg-surface-container flex flex-wrap justify-between items-center text-xs font-semibold">
-              <span>Total Gross: <strong className="font-mono">{totalGrossWt.toFixed(3)}g</strong></span>
-              <span>Total Net: <strong className="font-mono text-secondary">{totalNetWt.toFixed(3)}g</strong></span>
-              <span>Items Subtotal: <strong className="font-mono">₹{itemsSubtotal.toLocaleString('en-IN')}</strong></span>
-            </div>
           </div>
 
-          {/* 4. Discount, Round-Off, GST & 4-Metric Khata Dues Block */}
-          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-surface-container-low space-y-3">
+          {/* 3. Smart Payment & 4-Metric Khata Settlement */}
+          <div className="rounded-xl bg-surface-container-lowest p-3.5 shadow-sm border border-surface-container-low space-y-3">
             <div className="flex items-center justify-between border-b border-surface-container-low pb-2">
               <span className="font-title-sm font-semibold text-on-surface">
-                बिल योग व 4-मीट्रिक खाता बकाया (Bill &amp; Khata Settlement)
+                भुगतान व खाता हिसाब (Settlement)
               </span>
               <button
                 type="button"
-                onClick={() => setApplyGst(!applyGst)}
-                className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all ${
-                  applyGst ? 'bg-secondary text-on-secondary' : 'bg-surface-container text-on-surface-variant'
-                }`}
+                onClick={() => setShowExtraAdjustments(!showExtraAdjustments)}
+                className="text-[11px] font-semibold text-secondary hover:underline"
               >
-                {applyGst ? 'GST 3% ON' : 'GST 0% (Off)'}
+                {showExtraAdjustments ? 'कम विकल्प' : '+ GST / R.Off / Note'}
               </button>
             </div>
 
-            {/* Discount, Round-Off & Payment Mode */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[11px] text-outline mb-0.5">Discount (₹)</label>
+                <label className="block text-[10px] text-outline mb-0.5">Discount (₹)</label>
                 <input
                   type="number"
                   step="any"
                   value={discountAmount === 0 ? '' : discountAmount}
-                  onChange={(e) => setDiscountAmount(e.target.value === '' ? 0 : Number(e.target.value))}
+                  onChange={(e) =>
+                    setDiscountAmount(e.target.value === '' ? 0 : Number(e.target.value))
+                  }
                   placeholder="0"
-                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono text-on-surface"
+                  className="w-full px-2 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono text-on-surface"
                 />
               </div>
-
               <div>
-                <div className="flex items-center justify-between mb-0.5">
-                  <label className="text-[11px] text-outline">R.Off (₹)</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!manualRoundOff) setCustomRoundOff(autoRo.roundOff);
-                      setManualRoundOff(!manualRoundOff);
-                    }}
-                    className="text-[10px] font-bold text-secondary hover:underline"
-                  >
-                    {manualRoundOff ? 'Auto' : 'Override'}
-                  </button>
-                </div>
+                <label className="block text-[10px] text-outline mb-0.5">Old Dues (₹)</label>
                 <input
                   type="number"
-                  step="0.01"
-                  readOnly={!manualRoundOff}
-                  value={manualRoundOff ? customRoundOff : autoRo.roundOff}
-                  onChange={(e) => setCustomRoundOff(Number(e.target.value))}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-sm font-mono ${
-                    manualRoundOff
-                      ? 'bg-surface-container-lowest border border-secondary text-on-surface'
-                      : 'bg-surface-container text-on-surface-variant'
-                  }`}
+                  step="any"
+                  value={oldDues === 0 ? '0' : oldDues}
+                  onChange={(e) => setOldDues(e.target.value === '' ? 0 : Number(e.target.value))}
+                  className="w-full px-2 py-1.5 bg-surface-container-low rounded-lg text-sm font-mono font-bold text-on-surface"
                 />
               </div>
-
               <div>
-                <label className="block text-[11px] text-outline mb-0.5">Payment Mode</label>
+                <label className="block text-[10px] text-outline mb-0.5">Mode</label>
                 <select
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface"
+                  className="w-full px-2 py-1.5 bg-surface-container-low rounded-lg text-sm text-on-surface"
                 >
-                  <option value="CASH">CASH (रोकड़)</option>
+                  <option value="CASH">CASH</option>
                   <option value="UPI">UPI / QR</option>
                   <option value="CARD">CARD</option>
-                  <option value="BANK">BANK / RTGS</option>
+                  <option value="BANK">BANK</option>
                   <option value="MIXED">MIXED</option>
                 </select>
               </div>
             </div>
 
-            {/* 4-Metric Settlement Block */}
-            <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-2.5">
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-outline mb-0.5">
-                    1. Old Dues (पिछला बकाया ₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={oldDues === 0 ? '0' : oldDues}
-                    onChange={(e) => setOldDues(e.target.value === '' ? 0 : Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 bg-surface-container-lowest rounded-lg text-sm font-mono font-bold text-on-surface border border-surface-container"
-                  />
+            {showExtraAdjustments && (
+              <div className="p-2.5 rounded-lg bg-surface-container-low grid grid-cols-12 gap-2">
+                <div className="col-span-4">
+                  <label className="block text-[10px] text-outline mb-0.5">GST 3%</label>
+                  <button
+                    type="button"
+                    onClick={() => setApplyGst(!applyGst)}
+                    className={`w-full py-1 rounded text-xs font-bold ${
+                      applyGst
+                        ? 'bg-secondary text-on-secondary'
+                        : 'bg-surface-container text-on-surface-variant'
+                    }`}
+                  >
+                    {applyGst ? 'ON (+3%)' : 'OFF (0%)'}
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-outline mb-0.5">
-                    2. Total (Current Bill + Old Dues)
-                  </label>
-                  <div className="px-2.5 py-1.5 bg-surface-container rounded-lg text-sm font-mono font-bold text-secondary">
-                    ₹{combinedTotal.toLocaleString('en-IN')}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <div className="flex justify-between items-center mb-0.5">
-                    <label className="text-[11px] font-bold text-emerald-800">
-                      3. Amount Received (₹)
-                    </label>
+                <div className="col-span-4">
+                  <div className="flex justify-between mb-0.5">
+                    <label className="text-[10px] text-outline">R.Off</label>
                     <button
                       type="button"
                       onClick={() => {
-                        setAmountReceived(combinedTotal);
-                        setManualDuesOverride(false);
+                        if (!manualRoundOff) setCustomRoundOff(autoRo.roundOff);
+                        setManualRoundOff(!manualRoundOff);
                       }}
-                      className="text-[10px] font-bold text-secondary hover:underline"
+                      className="text-[9px] text-secondary font-bold"
                     >
-                      Full Paid (₹{combinedTotal.toLocaleString('en-IN')})
+                      {manualRoundOff ? 'Auto' : 'Edit'}
                     </button>
                   </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    readOnly={!manualRoundOff}
+                    value={manualRoundOff ? customRoundOff : autoRo.roundOff}
+                    onChange={(e) => setCustomRoundOff(Number(e.target.value))}
+                    className="w-full px-2 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                  />
+                </div>
+                <div className="col-span-4">
+                  <label className="block text-[10px] text-outline mb-0.5">Note</label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full px-2 py-1 bg-surface-container-lowest rounded text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Total Payable Banner + Quick Action Pills */}
+            <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-on-surface">
+                  कुल देय (Total = Bill ₹{currentBillTotal.toLocaleString('en-IN')} + Old ₹{oldDues.toLocaleString('en-IN')})
+                </span>
+                <span className="text-lg font-mono font-extrabold text-secondary">
+                  ₹{combinedTotal.toLocaleString('en-IN')}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAmountReceived(combinedTotal);
+                    setManualDuesOverride(false);
+                  }}
+                  className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-900 text-[11px] font-bold hover:bg-emerald-200"
+                >
+                  ✓ पूरा जमा (Full Paid)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAmountReceived(Math.round(combinedTotal / 2));
+                    setManualDuesOverride(false);
+                  }}
+                  className="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[11px] font-bold hover:bg-surface-container-high"
+                >
+                  50% Advance
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAmountReceived(0);
+                    setManualDuesOverride(false);
+                  }}
+                  className="px-2.5 py-1 rounded bg-error-container/20 text-error text-[11px] font-bold hover:bg-error-container/40"
+                >
+                  पूरा उधार (₹0 Paid)
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-800 mb-0.5">
+                    प्राप्त राशि (Received ₹)
+                  </label>
                   <input
                     type="number"
                     step="any"
@@ -1084,29 +1407,25 @@ export default function CashMemoBuilderPage() {
                     placeholder="0"
                     className="w-full px-2.5 py-2 bg-surface-container-lowest rounded-lg text-base font-mono font-bold text-emerald-800 border border-outline-variant focus:border-secondary focus:outline-none"
                   />
-                  <span className="text-[10px] text-outline block mt-0.5">
-                    LDT (Last Deposit Date): {effectiveLdt ? formatDateDDMMYYYY(effectiveLdt) : '-'}
-                  </span>
+                  {changeReturn > 0 && (
+                    <span className="text-[11px] font-bold text-secondary block mt-0.5">
+                      वापसी (Change Return): ₹{changeReturn.toLocaleString('en-IN')}
+                    </span>
+                  )}
                 </div>
 
                 <div>
                   <div className="flex justify-between items-center mb-0.5">
-                    <label className="text-[11px] font-bold text-error">
-                      4. Final Dues (₹)
-                    </label>
+                    <label className="text-[11px] font-bold text-error">Final Dues (₹)</label>
                     <button
                       type="button"
                       onClick={() => {
                         if (!manualDuesOverride) setCustomFinalDues(autoFinalDues);
                         setManualDuesOverride(!manualDuesOverride);
                       }}
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                        manualDuesOverride
-                          ? 'bg-error-container/30 text-error'
-                          : 'bg-surface-container text-outline'
-                      }`}
+                      className="text-[10px] font-bold text-secondary hover:underline"
                     >
-                      {manualDuesOverride ? 'Manual Override ON' : 'Unlock Manual'}
+                      {manualDuesOverride ? 'Lock Auto' : 'Edit'}
                     </button>
                   </div>
                   <input
@@ -1117,39 +1436,28 @@ export default function CashMemoBuilderPage() {
                     onChange={(e) => setCustomFinalDues(Number(e.target.value))}
                     className={`w-full px-2.5 py-2 rounded-lg text-base font-mono font-bold border ${
                       manualDuesOverride
-                        ? 'bg-surface-container-lowest text-error border-error focus:outline-none'
-                        : 'bg-surface-container text-error/90 border-transparent cursor-not-allowed'
+                        ? 'bg-surface-container-lowest text-error border-error'
+                        : 'bg-surface-container text-error/90 border-transparent'
                     }`}
                   />
                   {isManualDuesDivergent && (
                     <span className="text-[10px] text-amber-700 font-bold block mt-0.5">
-                      ⚠️ Manual Final Dues differs from Total - Received (₹{autoFinalDues.toLocaleString('en-IN')})
+                      ⚠️ Manual override differs from ₹{autoFinalDues.toLocaleString('en-IN')}
                     </span>
                   )}
                 </div>
               </div>
             </div>
-
-            <div>
-              <label className="block text-[11px] text-outline mb-0.5">Remarks / Notes (Optional)</label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Special instructions or hallmark note..."
-                className="w-full px-2.5 py-1.5 bg-surface-container-low rounded-lg text-xs text-on-surface"
-              />
-            </div>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Live 8-Column Computerized Receipt Preview */}
+        {/* RIGHT COLUMN: Live Computerized Cash Memo Preview */}
         <div className="xl:col-span-6 w-full print:w-full print:max-w-full">
           <div className="sticky top-20 print:static print:top-0">
             <div className="flex items-center justify-between mb-2 px-1 no-print">
               <span className="font-label-sm font-bold text-secondary uppercase tracking-wider flex items-center gap-1">
                 <span className="material-symbols-outlined text-[16px]">visibility</span>
-                लाइव कम्प्यूटराइज्ड रसीद प्रीव्यू
+                लाइव कैश मेमो प्रीव्यू
               </span>
               <span className="text-xs text-outline">Single-Page A4 Print / PDF Ready</span>
             </div>
