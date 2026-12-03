@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
 import { MemoType } from '@/lib/types';
-import { computeAutoRoundOff, getItemMakingPercent } from '@/lib/number-to-words';
+import { computeAutoRoundOff, getItemMakingPercent, isSilverItem } from '@/lib/number-to-words';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { shareBillOnWhatsApp, shareBillViaEmail } from '@/lib/share-bill';
 
@@ -124,23 +124,34 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
       customer_name: r.customer_name || '',
       customer_phone: r.customer_phone || '',
       customer_address: r.customer_address || '',
-      items: (data.items || []).map((it: any, i: number) => ({
-        id: it.id,
-        sr_no: it.sr_no ?? i + 1,
-        description: it.description || it.name || '',
-        purity: it.purity || '22K (916)',
-        huid: it.huid || '',
-        pcs: Number(it.pcs ?? 1),
-        gross_wt: Number(it.gross_wt ?? it.gross_weight ?? 0),
-        less_wt: Number(it.less_wt ?? 0),
-        net_wt: Number(it.net_wt ?? it.net_weight ?? 0),
-        rate: Number(it.rate ?? it.metal_rate ?? 0),
-        making_charge_type: 'percent',
-        making_charge_rate: getItemMakingPercent(it),
-        making_charge: Number(it.making_charge ?? it.making_charge_total ?? 0),
-        amount: Number(it.amount ?? it.total_price ?? 0),
-        manual_amount_override: Boolean(it.manual_amount_override),
-      })),
+      items: (data.items || []).map((it: any, i: number) => {
+        const silver = isSilverItem(it.purity, it.description || it.name);
+        const absNet = Math.abs(Number(it.net_wt ?? it.net_weight ?? 0));
+        const mkAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
+        return {
+          id: it.id,
+          sr_no: it.sr_no ?? i + 1,
+          description: it.description || it.name || '',
+          purity: it.purity || '22K (916)',
+          huid: it.huid || '',
+          pcs: Number(it.pcs ?? 1),
+          gross_wt: Number(it.gross_wt ?? it.gross_weight ?? 0),
+          less_wt: Number(it.less_wt ?? 0),
+          net_wt: Number(it.net_wt ?? it.net_weight ?? 0),
+          rate: Number(it.rate ?? it.metal_rate ?? 0),
+          making_charge_type: silver ? 'per_gram' : 'percent',
+          making_charge_rate: silver
+            ? it.making_charge_type === 'per_gram'
+              ? Number(it.making_charge_rate ?? 0)
+              : absNet > 0
+              ? Number((mkAmt / absNet).toFixed(2))
+              : 0
+            : getItemMakingPercent(it),
+          making_charge: mkAmt,
+          amount: Number(it.amount ?? it.total_price ?? 0),
+          manual_amount_override: Boolean(it.manual_amount_override),
+        };
+      }),
       discount_amount: Number(r.discount_amount ?? r.discount ?? 0),
       apply_gst: Boolean(r.apply_gst) || Number(r.gst_amount || 0) > 0,
       old_dues: Number(r.old_dues ?? 0),
@@ -184,12 +195,14 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         ) {
           next.manual_amount_override = false;
         }
-        next.making_charge_type = 'percent';
+        const silver = isSilverItem(next.purity, next.description);
+        next.making_charge_type = silver ? 'per_gram' : 'percent';
         const absNet = Math.abs(Number(next.net_wt || 0));
         const rate = Number(next.rate || 0);
-        next.making_charge = Number(
-          (absNet * rate * (Math.max(0, Number(next.making_charge_rate || 0)) / 100)).toFixed(2)
-        );
+        const mRate = Math.max(0, Number(next.making_charge_rate || 0));
+        next.making_charge = silver
+          ? Number((absNet * mRate).toFixed(2))
+          : Number((absNet * rate * (mRate / 100)).toFixed(2));
         if (!next.manual_amount_override && !('amount' in patch)) {
           const val = Number(next.net_wt || 0) * rate;
           const mk =
@@ -564,13 +577,20 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                         placeholder="Description"
                         className="col-span-6 px-2 py-1 bg-surface-container-lowest rounded text-xs"
                       />
-                      <input
-                        type="text"
+                      <select
                         value={it.purity}
                         onChange={(e) => updateEditItem(idx, { purity: e.target.value })}
-                        placeholder="Purity"
                         className="col-span-4 px-2 py-1 bg-surface-container-lowest rounded text-xs"
-                      />
+                      >
+                        <option value="22K (916)">22K (916)</option>
+                        <option value="24K (999)">24K (999)</option>
+                        <option value="18K (750)">18K (750)</option>
+                        <option value="14K (585)">14K (585)</option>
+                        <option value="999 Fine">999 Fine</option>
+                        <option value="925 Silver">925 Silver</option>
+                        <option value="Old Metal">Old Metal</option>
+                        <option value="Service">Repair / Service</option>
+                      </select>
                       <input
                         type="number"
                         value={it.pcs}
@@ -611,7 +631,9 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] text-outline mb-0.5">Making %</label>
+                        <label className="block text-[9px] text-outline mb-0.5">
+                          {isSilverItem(it.purity, it.description) ? 'Making ₹/g' : 'Making %'}
+                        </label>
                         <div className="relative">
                           <input
                             type="number"
@@ -620,15 +642,17 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                             value={it.making_charge_rate}
                             onChange={(e) =>
                               updateEditItem(idx, {
-                                making_charge_type: 'percent',
+                                making_charge_type: isSilverItem(it.purity, it.description)
+                                  ? 'per_gram'
+                                  : 'percent',
                                 making_charge_rate: Number(e.target.value),
                               })
                             }
-                            placeholder="0%"
-                            className="w-full pl-1.5 pr-5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                            placeholder={isSilverItem(it.purity, it.description) ? '₹/g' : '0%'}
+                            className="w-full pl-1.5 pr-6 py-1 bg-surface-container-lowest rounded text-xs font-mono"
                           />
                           <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-[9px] font-bold text-secondary">
-                            %
+                            {isSilverItem(it.purity, it.description) ? '₹/g' : '%'}
                           </span>
                         </div>
                       </div>

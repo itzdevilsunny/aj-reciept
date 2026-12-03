@@ -1,7 +1,12 @@
 'use client';
 
 import React from 'react';
-import { amountInWordsIndian, formatDateDDMMYYYY, getItemMakingPercent } from '@/lib/number-to-words';
+import {
+  amountInWordsIndian,
+  formatDateDDMMYYYY,
+  getItemMakingPercent,
+  isSilverItem,
+} from '@/lib/number-to-words';
 
 interface JewelleryMemoVoucherProps {
   id?: string;
@@ -220,6 +225,9 @@ export default function JewelleryMemoVoucher({
                   const lessWt = Number(it.less_wt ?? 0);
                   const netWt = Number(it.net_wt ?? it.net_weight ?? grossWt - lessWt);
                   const rate = Number(it.rate ?? it.metal_rate ?? 0);
+                  const silver = isSilverItem(it.purity, desc) || it.making_charge_type === 'per_gram';
+                  const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
+                  const makingRate = Number(it.making_charge_rate ?? 0);
                   const makingPct = getItemMakingPercent(it);
                   const amount = Number(it.amount ?? it.total_price ?? 0);
                   const isNegative = grossWt < 0 || netWt < 0 || amount < 0;
@@ -257,7 +265,20 @@ export default function JewelleryMemoVoucher({
                         {rate > 0 ? rate.toLocaleString('en-IN') : '-'}
                       </td>
                       <td className="py-1.5 px-1.5 text-right border-r border-slate-300 font-mono">
-                        {isNegative ? '-' : `${makingPct}%`}
+                        {isNegative ? (
+                          '-'
+                        ) : silver ? (
+                          <>
+                            {makingAmt > 0 ? makingAmt.toLocaleString('en-IN') : '0'}
+                            {makingRate > 0 && (
+                              <span className="block text-[8.5px] text-slate-500">
+                                ₹{makingRate}/g
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          `${makingPct}%`
+                        )}
                       </td>
                       <td className="py-1.5 px-2 text-right font-mono font-bold">
                         {amount.toLocaleString('en-IN', {

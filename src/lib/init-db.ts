@@ -6,6 +6,11 @@ let initPromise: Promise<void> | null = null;
 async function ensurePostgresColumns() {
   // Shops columns (preserve legacy columns + new computerized layout columns)
   await query(`
+    ALTER TABLE bullion_rates
+      ADD COLUMN IF NOT EXISTS gold_14k_10g NUMERIC(12, 2) DEFAULT 42380;
+  `).catch(() => {});
+
+  await query(`
     ALTER TABLE shops
       ADD COLUMN IF NOT EXISTS name_hi TEXT DEFAULT 'अनन्या ज्वेलर्स',
       ADD COLUMN IF NOT EXISTS name_en TEXT DEFAULT 'ANANYA JEWELLERS',
@@ -133,6 +138,7 @@ async function ensureSqliteColumns() {
   await addCol('shops', 'hallmark_note', "TEXT DEFAULT '750.18K, 916.22K • Govt BIS Hallmark & HUID Accredited Retailer • Gold, Silver & Gemstones'");
   await addCol('shops', 'default_terms', "TEXT DEFAULT 'No Credit | (NO EXCHANGE) | GST will be charged after confirmation this bill.'");
   await addCol('shops', 'updated_at', 'TEXT');
+  await addCol('bullion_rates', 'gold_14k_10g', 'REAL DEFAULT 42380');
 
   await addCol('customers', 'customer_code', 'INTEGER');
   await addCol('customers', 'email', 'TEXT');

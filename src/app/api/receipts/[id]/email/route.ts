@@ -4,7 +4,7 @@ import { query } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
 import { formatBillShareText } from '@/lib/share-bill';
-import { getItemMakingPercent } from '@/lib/number-to-words';
+import { getItemMakingPercent, isSilverItem } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +87,12 @@ export async function POST(
       const gross = Number(it.gross_wt ?? it.gross_weight ?? 0).toFixed(3);
       const net = Number(it.net_wt ?? it.net_weight ?? 0).toFixed(3);
       const rate = Number(it.rate ?? it.metal_rate ?? 0).toLocaleString('en-IN');
-      const makingPct = getItemMakingPercent(it);
+      const silver = isSilverItem(it.purity, it.description || it.name) || it.making_charge_type === 'per_gram';
+      const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
+      const makingRate = Number(it.making_charge_rate ?? 0);
+      const makingCellHtml = silver
+        ? `${makingAmt > 0 ? `₹${makingAmt.toLocaleString('en-IN')}` : '0'}${makingRate > 0 ? `<div style="font-size:10px;color:#64748b;">₹${makingRate}/g</div>` : ''}`
+        : `${getItemMakingPercent(it)}%`;
       const amt = Number(it.amount ?? it.total_price ?? 0).toLocaleString('en-IN', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
@@ -100,7 +105,7 @@ export async function POST(
           <td style="padding:7px 6px;text-align:right;font-family:monospace;">${gross}</td>
           <td style="padding:7px 6px;text-align:right;font-family:monospace;font-weight:bold;">${net}</td>
           <td style="padding:7px 6px;text-align:right;font-family:monospace;">${rate}</td>
-          <td style="padding:7px 6px;text-align:right;font-family:monospace;">${makingPct}%</td>
+          <td style="padding:7px 6px;text-align:right;font-family:monospace;">${makingCellHtml}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;font-weight:bold;">₹${amt}</td>
         </tr>`;
     })

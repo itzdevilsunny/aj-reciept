@@ -76,20 +76,34 @@ const sampleItems = [
   },
   {
     sr_no: 2,
-    description: 'Gold Chain',
-    purity: '22K (916)',
+    description: '14K Gold Pendant',
+    purity: '14K (585)',
     pcs: 1,
     gross_wt: 8.2,
     less_wt: 0,
     net_wt: 8.2,
-    rate: 6680,
+    rate: 4238,
     making_charge_type: 'percent',
     making_charge_rate: 10,
-    making_charge: 5477.6,
-    amount: 60253.6,
+    making_charge: 3475.16,
+    amount: 38226.76,
   },
   {
     sr_no: 3,
+    description: 'Silver Payal',
+    purity: '925 Silver',
+    pcs: 1,
+    gross_wt: 20.0,
+    less_wt: 0,
+    net_wt: 20.0,
+    rate: 90,
+    making_charge_type: 'per_gram',
+    making_charge_rate: 15,
+    making_charge: 300,
+    amount: 2100,
+  },
+  {
+    sr_no: 4,
     description: 'Old Gold Return',
     purity: 'Old Metal',
     pcs: 1,
@@ -114,9 +128,11 @@ const text = formatBillShareText(sampleReceipt, sampleItems, sampleShop);
 assert(text.includes('CREDIT MEMO | Sr. No: 1374'), 'Contains memo type and Sr. No.');
 assert(text.includes('Customer: MANISH JI [1114]'), 'Contains customer name + code');
 assert(text.includes('1. *22K Gold Ring (916)'), 'Contains 1st product');
-assert(text.includes('2. *Gold Chain'), 'Contains 2nd product');
-assert(text.includes('Making: 10% | Amount: Rs 60,253.6'), 'Shows Making % without making rupee amount');
-assert(text.includes('3. *Old Gold Return'), 'Contains 3rd product');
+assert(text.includes('2. *14K Gold Pendant (14K (585))'), 'Contains 2nd product (14K Gold)');
+assert(text.includes('Making: 10% | Amount: Rs 38,226.76'), 'Gold shows Making % without making rupee amount');
+assert(text.includes('3. *Silver Payal (925 Silver)'), 'Contains 3rd product (Silver)');
+assert(text.includes('Making: Rs 300 (Rs 15/g) | Amount: Rs 2,100'), 'Silver shows per-gram making charge');
+assert(text.includes('4. *Old Gold Return'), 'Contains 4th product');
 assert(text.includes('Old Dues: Rs 5,000'), 'Contains Old Dues');
 assert(text.includes('*Total (Bill + Old Dues): Rs 97,458*'), 'Contains Combined Total');
 assert(text.includes('*Amount Received (CASH): Rs 50,000* (LDT: 01/12/2026)'), 'Contains Amount Received & LDT');
@@ -127,8 +143,8 @@ assert(!text.includes('\uFFFD'), 'Zero replacement chars');
 const receiptWithEmbeddedItems = { ...sampleReceipt, items: sampleItems };
 const waUrl = getWhatsAppShareUrl(receiptWithEmbeddedItems, [], sampleShop);
 const mailUrl = getEmailShareUrl(receiptWithEmbeddedItems, [], sampleShop, 'test@example.com');
-assert(waUrl.includes(encodeURIComponent('2. *Gold Chain')), 'WhatsApp URL includes all items from receipt.items fallback');
-assert(waUrl.includes(encodeURIComponent('3. *Old Gold Return')), 'WhatsApp URL includes 3rd item');
-assert(mailUrl.includes(encodeURIComponent('2. *Gold Chain')), 'Email mailto URL includes all items');
-assert(mailUrl.includes(encodeURIComponent('3. *Old Gold Return')), 'Email mailto URL includes 3rd item');
+assert(waUrl.includes(encodeURIComponent('2. *14K Gold Pendant')), 'WhatsApp URL includes 14K item from receipt.items fallback');
+assert(waUrl.includes(encodeURIComponent('3. *Silver Payal')), 'WhatsApp URL includes Silver Payal item');
+assert(mailUrl.includes(encodeURIComponent('2. *14K Gold Pendant')), 'Email mailto URL includes all items');
+assert(mailUrl.includes(encodeURIComponent('3. *Silver Payal')), 'Email mailto URL includes Silver Payal');
 console.log('✅ Share formatting (multi-item WhatsApp & Email) tests passed.');

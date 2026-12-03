@@ -136,6 +136,18 @@ export function computeAutoRoundOff(rawTotal: number): { roundOff: number; round
  * Resolves effective making percentage out of metal value/rate for percentage-only display
  * (supports native 'percent' mode and converts legacy flat/per_gram records cleanly).
  */
+export function isSilverItem(purity?: string | null, description?: string | null): boolean {
+  const p = String(purity || '').toLowerCase();
+  const d = String(description || '').toLowerCase();
+  if (p.includes('silver') || p.includes('925') || p.includes('999 fine') || p.includes('चांदी')) {
+    return true;
+  }
+  if (p.includes('24k') || p.includes('22k') || p.includes('18k') || p.includes('14k') || p.includes('old')) {
+    return false;
+  }
+  return d.includes('silver') || d.includes('payal') || d.includes('bichiya') || d.includes('chandi');
+}
+
 export function getItemMakingPercent(it: any): number {
   const makingType = it?.making_charge_type;
   const makingRate = Number(it?.making_charge_rate ?? 0);

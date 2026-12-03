@@ -24,6 +24,7 @@ export interface BullionRates {
   gold_24k_10g: number;
   gold_22k_10g: number;
   gold_18k_10g: number;
+  gold_14k_10g?: number;
   silver_1kg: number;
   silver_1g: number;
   updated_at?: string;

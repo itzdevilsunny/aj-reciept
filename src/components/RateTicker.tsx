@@ -14,6 +14,7 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
     gold_24k_10g: rates?.gold_24k_10g || 72450,
     gold_22k_10g: rates?.gold_22k_10g || 66800,
     gold_18k_10g: rates?.gold_18k_10g || 54650,
+    gold_14k_10g: rates?.gold_14k_10g || 42380,
     silver_1kg: rates?.silver_1kg || 88500,
     silver_1g: rates?.silver_1g || 88.5,
   });
@@ -24,10 +25,12 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
   // Sync formData whenever rates change from parent
   useEffect(() => {
     if (rates && !isEditing) {
+      const g24 = Number(rates.gold_24k_10g || 72450);
       setFormData({
-        gold_24k_10g: rates.gold_24k_10g || 72450,
+        gold_24k_10g: g24,
         gold_22k_10g: rates.gold_22k_10g || 66800,
         gold_18k_10g: rates.gold_18k_10g || 54650,
+        gold_14k_10g: rates.gold_14k_10g || Math.round(g24 * 0.585),
         silver_1kg: rates.silver_1kg || 88500,
         silver_1g: rates.silver_1g || 88.5,
       });
@@ -36,10 +39,12 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
 
   const handleOpenEdit = () => {
     setErrorMsg('');
+    const g24 = Number(rates?.gold_24k_10g || 72450);
     setFormData({
-      gold_24k_10g: rates?.gold_24k_10g || 72450,
+      gold_24k_10g: g24,
       gold_22k_10g: rates?.gold_22k_10g || 66800,
       gold_18k_10g: rates?.gold_18k_10g || 54650,
+      gold_14k_10g: rates?.gold_14k_10g || Math.round(g24 * 0.585),
       silver_1kg: rates?.silver_1kg || 88500,
       silver_1g: rates?.silver_1g || 88.5,
     });
@@ -66,6 +71,7 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
         gold_24k_10g: g24,
         gold_22k_10g: g22,
         gold_18k_10g: Number(formData.gold_18k_10g || Math.round(g24 * 0.75)),
+        gold_14k_10g: Number(formData.gold_14k_10g || Math.round(g24 * 0.585)),
         silver_1g: s1,
         silver_1kg: Number(formData.silver_1kg || Math.round(s1 * 1000)),
       };
@@ -103,6 +109,8 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
 
   const g24k = Number(rates?.gold_24k_10g || 72450);
   const g22k = Number(rates?.gold_22k_10g || 66800);
+  const g18k = Number(rates?.gold_18k_10g || Math.round(g24k * 0.75));
+  const g14k = Number(rates?.gold_14k_10g || Math.round(g24k * 0.585));
   const s1g = Number(rates?.silver_1g || 88.5);
 
   return (
@@ -167,6 +175,22 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
         </div>
 
         <div className="h-6 w-[1px] bg-surface-container-highest flex-shrink-0"></div>
+
+        {/* 14K Gold */}
+        <div className="hidden sm:flex items-center gap-2 flex-shrink-0">
+          <div className="w-6 h-6 rounded-full bg-surface-container-high flex items-center justify-center text-secondary font-label-sm text-[10px] font-bold">
+            14K
+          </div>
+          <div className="flex flex-col">
+            <span className="font-numeric-table text-numeric-table font-semibold text-on-surface">
+              ₹{g14k.toLocaleString('en-IN')}
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-normal">/10g</span>
+            </span>
+            <span className="font-label-sm text-label-sm text-outline">हॉलमार्क 585</span>
+          </div>
+        </div>
+
+        <div className="hidden sm:block h-6 w-[1px] bg-surface-container-highest flex-shrink-0"></div>
 
         {/* Silver */}
         <div className="flex items-center gap-2 flex-shrink-0 pr-1">
@@ -246,6 +270,37 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
                   className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table font-semibold text-on-surface border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/50"
                   required
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1 font-medium">
+                    सोना 18K 750 (/10g) ₹
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={formData.gold_18k_10g ?? ''}
+                    onChange={(e) =>
+                      setFormData({ ...formData, gold_18k_10g: e.target.value === '' ? '' : Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table font-semibold text-on-surface border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-label-sm text-label-sm text-on-surface-variant mb-1 font-medium">
+                    सोना 14K 585 (/10g) ₹
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={formData.gold_14k_10g ?? ''}
+                    onChange={(e) =>
+                      setFormData({ ...formData, gold_14k_10g: e.target.value === '' ? '' : Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table font-semibold text-on-surface border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/50"
+                  />
+                </div>
               </div>
 
               <div>
