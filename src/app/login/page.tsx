@@ -15,15 +15,12 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [lowCodesWarning, setLowCodesWarning] = useState<string | null>(null);
 
-  // Forgot / Restore Password State
+  // Forgot / Restore Password State (One-Time Backup Recovery Code or ADMIN_RECOVERY_KEY)
   const [viewMode, setViewMode] = useState<'login' | 'forgot'>('login');
-  const [resetMethod, setResetMethod] = useState<'recovery_key' | 'email'>('recovery_key');
   const [resetUsername, setResetUsername] = useState('ananya');
-  const [recoveryKey, setRecoveryKey] = useState('');
-  const [otp, setOtp] = useState('');
-  const [otpSentMsg, setOtpSentMsg] = useState<string | null>(null);
-  const [sendingOtp, setSendingOtp] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -66,51 +63,22 @@ function LoginForm() {
     }
   };
 
-  const handleSendOtp = async () => {
-    setError(null);
-    setOtpSentMsg(null);
-    if (!resetUsername.trim()) {
-      setError('कृपया एडमिन आईडी दर्ज करें (Enter Admin ID)');
-      return;
-    }
-    setSendingOtp(true);
-    try {
-      const res = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: resetUsername.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'OTP भेजने में विफल');
-      }
-      setOtpSentMsg(data.message || `OTP ईमेल (${data.maskedEmail}) पर भेजा गया`);
-    } catch (err: any) {
-      setError(err.message || 'OTP भेजने में त्रुटि हुई');
-    } finally {
-      setSendingOtp(false);
-    }
-  };
-
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setLowCodesWarning(null);
 
     if (!resetUsername.trim()) {
       setError('कृपया एडमिन आईडी दर्ज करें (Admin ID required)');
       return;
     }
-    if (resetMethod === 'recovery_key' && !recoveryKey.trim()) {
-      setError('कृपया Recovery PIN या Master Key दर्ज करें');
+    if (!recoveryCode.trim()) {
+      setError('कृपया 8-अक्षर का बैकअप रिकवरी कोड (XXXX-XXXX) या Master Key दर्ज करें');
       return;
     }
-    if (resetMethod === 'email' && !otp.trim()) {
-      setError('कृपया ईमेल पर प्राप्त 6-अंकीय OTP दर्ज करें');
-      return;
-    }
-    if (newPassword.trim().length < 6) {
-      setError('नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए (Min 6 characters)');
+    if (newPassword.trim().length < 8) {
+      setError('नया पासवर्ड कम से कम 8 अक्षरों का होना चाहिए (Min 8 characters required)');
       return;
     }
     if (newPassword.trim() !== confirmPassword.trim()) {
@@ -120,15 +88,14 @@ function LoginForm() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/reset-password', {
+      const res = await fetch('/api/auth/forgot-password/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: resetUsername.trim(),
-          mode: resetMethod,
-          otp: otp.trim(),
-          recoveryKey: recoveryKey.trim(),
+          recoveryCode: recoveryCode.trim(),
           newPassword: newPassword.trim(),
+          confirmPassword: confirmPassword.trim(),
         }),
       });
       const data = await res.json();
@@ -137,13 +104,17 @@ function LoginForm() {
       }
 
       setNotice(data.message || 'पासवर्ड सफलतापूर्वक बदल दिया गया! कृपया लॉगिन करें।');
+      if (typeof data.remainingCodes === 'number' && data.remainingCodes <= 2) {
+        setLowCodesWarning(
+          `⚠️ अब केवल ${data.remainingCodes} बैकअप रिकवरी कोड शेष हैं। लॉगिन करने के बाद Shop & Settings में जाकर नए 8 बैकअप कोड अवश्य बना लें।`
+        );
+      }
+
       setUsername(resetUsername.trim());
       setPassword('');
-      setRecoveryKey('');
-      setOtp('');
+      setRecoveryCode('');
       setNewPassword('');
       setConfirmPassword('');
-      setOtpSentMsg(null);
       setViewMode('login');
     } catch (err: any) {
       setError(err.message || 'पासवर्ड रीसेट त्रुटि');
@@ -175,7 +146,7 @@ function LoginForm() {
               <span>
                 {viewMode === 'login'
                   ? 'दुकानदार एडमिन लॉगिन (Shop Owner Portal)'
-                  : 'पासवर्ड रिस्टोर / रीसेट (Restore Login Password)'}
+                  : 'पासवर्ड रिस्टोर / रीसेट (Restore Password)'}
               </span>
             </div>
           </div>
@@ -183,11 +154,21 @@ function LoginForm() {
 
         {/* Success Notice Banner */}
         {notice && (
-          <div className="p-3 rounded-xl bg-tertiary-fixed/40 border border-secondary/30 text-on-tertiary-fixed text-xs flex items-center gap-2">
+          <div className="p-3 rounded-xl bg-tertiary-fixed/40 border border-secondary/30 text-on-tertiary-fixed text-xs flex items-start gap-2">
             <span className="material-symbols-outlined text-[18px] flex-shrink-0 text-secondary">
               check_circle
             </span>
             <span>{notice}</span>
+          </div>
+        )}
+
+        {/* Low Backup Codes Warning Banner */}
+        {lowCodesWarning && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-start gap-2">
+            <span className="material-symbols-outlined text-[18px] flex-shrink-0 text-amber-700">
+              warning
+            </span>
+            <span>{lowCodesWarning}</span>
           </div>
         )}
 
@@ -235,6 +216,7 @@ function LoginForm() {
                   onClick={() => {
                     setError(null);
                     setNotice(null);
+                    setLowCodesWarning(null);
                     setResetUsername(username.trim() || 'ananya');
                     setViewMode('forgot');
                   }}
@@ -299,37 +281,10 @@ function LoginForm() {
             </button>
           </form>
         ) : (
-          /* Restore / Forgot Password Form */
+          /* Restore Password with One-Time Backup Recovery Code (or ADMIN_RECOVERY_KEY) */
           <form onSubmit={handleResetPassword} className="space-y-3.5">
-            <div className="grid grid-cols-2 rounded-xl bg-surface-container p-1 gap-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => {
-                  setResetMethod('recovery_key');
-                  setError(null);
-                }}
-                className={`py-1.5 rounded-lg transition-all ${
-                  resetMethod === 'recovery_key'
-                    ? 'bg-secondary text-on-secondary shadow-sm'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Recovery PIN / Key
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetMethod('email');
-                  setError(null);
-                }}
-                className={`py-1.5 rounded-lg transition-all ${
-                  resetMethod === 'email'
-                    ? 'bg-secondary text-on-secondary shadow-sm'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Email OTP
-              </button>
+            <div className="p-2.5 rounded-xl bg-secondary/10 border border-secondary/20 text-[11px] text-on-surface-variant leading-relaxed">
+              दुकान की तिजोरी / कार्ड से <strong>8-अक्षर का बैकअप रिकवरी कोड (XXXX-XXXX)</strong> या आपातकालीन Master Key दर्ज करें। प्रत्येक बैकअप कोड केवल एक बार उपयोग होता है।
             </div>
 
             <div className="space-y-1">
@@ -346,69 +301,34 @@ function LoginForm() {
               />
             </div>
 
-            {resetMethod === 'recovery_key' ? (
-              <div className="space-y-1">
-                <label className="block text-xs font-semibold text-on-surface-variant">
-                  Recovery PIN / Master Key
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={recoveryKey}
-                  onChange={(e) => setRecoveryKey(e.target.value)}
-                  placeholder="Settings में सेट किया गया PIN या Master Key"
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-xl text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
-                />
-                <p className="text-[10.5px] text-outline">
-                  Settings → Admin Security में सेट किया गया Recovery PIN या Vercel Env की{' '}
-                  <code className="font-mono">ADMIN_RECOVERY_KEY</code> दर्ज करें।
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-on-surface-variant">
-                    6-अंकीय ईमेल OTP (Verification Code)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleSendOtp}
-                    disabled={sendingOtp}
-                    className="px-2.5 py-1 rounded-lg bg-secondary/15 text-secondary text-[11px] font-bold hover:bg-secondary/25 disabled:opacity-50"
-                  >
-                    {sendingOtp ? 'भेज रहे हैं...' : 'Send OTP'}
-                  </button>
-                </div>
-                {otpSentMsg && (
-                  <p className="text-[11px] text-secondary font-semibold bg-secondary/10 px-2.5 py-1.5 rounded-lg">
-                    {otpSentMsg}
-                  </p>
-                )}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  placeholder="6-digit OTP"
-                  className="w-full px-3 py-2 bg-surface-container-low rounded-xl text-sm font-mono text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
-                />
-              </div>
-            )}
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-on-surface-variant">
+                8-अक्षर बैकअप रिकवरी कोड (Backup Recovery Code)
+              </label>
+              <input
+                type="text"
+                required
+                autoComplete="off"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                placeholder="XXXX-XXXX या ADMIN_RECOVERY_KEY"
+                className="w-full px-3 py-2 bg-surface-container-low rounded-xl text-sm font-mono uppercase tracking-wider text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
+              />
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="space-y-1">
                 <label className="block text-xs font-semibold text-on-surface-variant">
-                  नया पासवर्ड (New Password)
+                  नया पासवर्ड (Min 8 chars)
                 </label>
                 <div className="relative">
                   <input
                     type={showNewPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min 6 chars"
+                    placeholder="Min 8 chars"
                     className="w-full px-3 py-2 pr-8 bg-surface-container-low rounded-xl text-sm text-on-surface border border-surface-container focus:border-secondary focus:outline-none"
                   />
                   <button
@@ -430,7 +350,7 @@ function LoginForm() {
                 <input
                   type={showNewPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={8}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"
@@ -455,7 +375,7 @@ function LoginForm() {
                 disabled={loading}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary font-bold text-xs shadow-md transition-all disabled:opacity-50"
               >
-                {loading ? 'अपडेट हो रहा है...' : 'पासवर्ड बदलें (Restore Password)'}
+                {loading ? 'रीसेट हो रहा है...' : 'पासवर्ड रीसेट करें (Restore Password)'}
               </button>
             </div>
           </form>

@@ -71,13 +71,12 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 2. Public Auth APIs (login, logout, session check, password recovery)
+  // 2. Public Auth APIs (login, logout, session check, backup-code password recovery)
   if (
     pathname === '/api/auth/login' ||
     pathname === '/api/auth/logout' ||
     pathname === '/api/auth/me' ||
-    pathname === '/api/auth/forgot-password' ||
-    pathname === '/api/auth/reset-password'
+    pathname === '/api/auth/forgot-password/reset'
   ) {
     return NextResponse.next();
   }

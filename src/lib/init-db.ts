@@ -370,14 +370,30 @@ async function runInitialization() {
       id TEXT PRIMARY KEY,
       username TEXT NOT NULL DEFAULT 'ananya',
       password_hash TEXT,
-      recovery_email TEXT,
-      recovery_pin_hash TEXT,
-      reset_otp_hash TEXT,
-      reset_otp_expires TEXT,
       auth_version INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT
     );
   `);
+
+  if (dbType === 'postgres') {
+    await query(`
+      CREATE TABLE IF NOT EXISTS admin_recovery_codes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        code_hash TEXT UNIQUE NOT NULL,
+        used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+  } else {
+    await query(`
+      CREATE TABLE IF NOT EXISTS admin_recovery_codes (
+        id TEXT PRIMARY KEY,
+        code_hash TEXT UNIQUE NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL
+      );
+    `);
+  }
 
   // Apply non-destructive additive migrations for existing installations
   if (dbType === 'postgres') {
@@ -438,9 +454,33 @@ async function runInitialization() {
   const ratesCheck = await query('SELECT id FROM bullion_rates WHERE id = 1');
   if (ratesCheck.rows.length === 0) {
     await query(
-      `INSERT INTO bullion_rates (id, gold_24k_10g, gold_22k_10g, gold_18k_10g, silver_1kg, silver_1g, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [1, 72450, 66800, 54650, 88500, 88.5, new Date().toISOString()]
+      `INSERT INTO bullion_rates (id, gold_24k_10g, gold_22k_10g, gold_18k_10g, gold_14k_10g, silver_1kg, silver_1g, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [1, 72450, 66800, 54650, 42380, 88500, 88.5, new Date().toISOString()]
+    );
+  }
+
+  // Seed admin_credentials on first boot from ADMIN_USERNAME / ADMIN_PASSWORD if empty or unhashed
+  const adminCheck = await query('SELECT id, username, password_hash FROM admin_credentials WHERE id = $1 LIMIT 1', ['primary']);
+  const envUser = (process.env.ADMIN_USERNAME || 'ananya').trim();
+  const envPass = (process.env.ADMIN_PASSWORD || 'ananya@2026').trim();
+  const makeScryptHash = (plain: string) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  };
+  const nowIso = new Date().toISOString();
+
+  if (adminCheck.rows.length === 0) {
+    await query(
+      `INSERT INTO admin_credentials (id, username, password_hash, auth_version, updated_at)
+       VALUES ($1, $2, $3, 1, $4)`,
+      ['primary', envUser, makeScryptHash(envPass), nowIso]
+    );
+  } else if (!adminCheck.rows[0].password_hash) {
+    await query(
+      `UPDATE admin_credentials SET password_hash = $1, updated_at = $2 WHERE id = $3`,
+      [makeScryptHash(envPass), nowIso, 'primary']
     );
   }
 }

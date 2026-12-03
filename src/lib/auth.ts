@@ -9,6 +9,9 @@ const AUTH_SECRET = process.env.AUTH_SECRET || 'ananya-jewellers-secret-key-2026
 
 export const SESSION_COOKIE_NAME = 'aj_shop_session_v2';
 
+// Unambiguous Crockford-like alphabet (excludes 0/O, 1/I/L for clean paper-card readability)
+const BACKUP_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
 export interface SessionPayload {
   username: string;
   ver?: number;
@@ -19,10 +22,6 @@ export interface AdminCredentialRecord {
   id: string;
   username: string;
   password_hash: string | null;
-  recovery_email: string | null;
-  recovery_pin_hash: string | null;
-  reset_otp_hash: string | null;
-  reset_otp_expires: string | null;
   auth_version: number;
   updated_at: string | null;
 }
@@ -37,7 +36,7 @@ export function safeStringEquals(a: string, b: string): boolean {
 }
 
 /**
- * Hash a secret (password or recovery PIN) with random 16-byte salt using scrypt
+ * Hash a password with a random 16-byte salt using scrypt
  */
 export function hashSecret(plain: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -46,7 +45,7 @@ export function hashSecret(plain: string): string {
 }
 
 /**
- * Verify a plaintext secret against a stored scrypt `${salt}:${derivedHex}` hash
+ * Verify a plaintext password against a stored scrypt `${salt}:${derivedHex}` hash
  */
 export function verifyHashedSecret(plain: string, storedHash?: string | null): boolean {
   if (!plain || !storedHash || !storedHash.includes(':')) return false;
@@ -63,40 +62,45 @@ export function verifyHashedSecret(plain: string, storedHash?: string | null): b
 }
 
 /**
- * Hash a short-lived numeric OTP with HMAC-SHA256
+ * Normalizes a user-entered backup recovery code (strips spaces/hyphens, uppercases)
  */
-export function hashOtp(otp: string): string {
-  return crypto.createHmac('sha256', AUTH_SECRET).update(`otp:${otp.trim()}`).digest('hex');
-}
-
-export function verifyOtpHash(otp: string, storedHash?: string | null): boolean {
-  if (!otp || !storedHash) return false;
-  return safeStringEquals(hashOtp(otp), storedHash);
-}
-
-export function maskEmail(email?: string | null): string {
-  if (!email || !email.includes('@')) return '';
-  const [local, domain] = email.split('@');
-  const visible = local.length <= 2 ? local[0] || '*' : local.slice(0, 2);
-  return `${visible}***@${domain}`;
+export function normalizeRecoveryCode(code?: string | null): string {
+  return String(code || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase();
 }
 
 /**
- * Fetch primary admin credentials row (auto-initializes table safely)
+ * Keyed SHA-256 hash for deterministic, secure lookup in admin_recovery_codes.code_hash
+ */
+export function hashRecoveryCode(code: string): string {
+  const normalized = normalizeRecoveryCode(code);
+  return crypto.createHmac('sha256', AUTH_SECRET).update(`backup_code:${normalized}`).digest('hex');
+}
+
+/**
+ * Generates N unique cryptographically random 8-character codes formatted as XXXX-XXXX
+ */
+export function generateBackupCodes(count = 8): string[] {
+  const codes = new Set<string>();
+  while (codes.size < count) {
+    let raw = '';
+    for (let i = 0; i < 8; i++) {
+      raw += BACKUP_CODE_ALPHABET[crypto.randomInt(0, BACKUP_CODE_ALPHABET.length)];
+    }
+    codes.add(`${raw.slice(0, 4)}-${raw.slice(4, 8)}`);
+  }
+  return Array.from(codes);
+}
+
+/**
+ * Fetch primary admin credentials row (initializeDatabase seeds from ADMIN_USERNAME/ADMIN_PASSWORD on first boot)
  */
 export async function getAdminCredentialRecord(): Promise<AdminCredentialRecord | null> {
   await initializeDatabase();
   const res = await query(`SELECT * FROM admin_credentials WHERE id = $1 LIMIT 1`, ['primary']);
   return (res.rows[0] as AdminCredentialRecord) || null;
-}
-
-export function getEffectiveRecoveryEmail(record?: AdminCredentialRecord | null): string {
-  return (
-    record?.recovery_email?.trim() ||
-    process.env.ADMIN_RECOVERY_EMAIL?.trim() ||
-    process.env.OWNER_EMAIL?.trim() ||
-    ''
-  );
 }
 
 /**
@@ -113,8 +117,11 @@ export function isAdminUsernameMatch(
   if (safeStringEquals(clean, configured.toLowerCase())) {
     return { matched: true, resolvedUsername: configured };
   }
-  // Allow 'ananya' cleanly even if remote deployment env still holds legacy ADMIN_USERNAME="admin"
-  if (!record?.username && safeStringEquals(clean, 'ananya')) {
+  // Allow 'ananya' if DB/env still holds default legacy 'admin'
+  if (
+    safeStringEquals(configured.toLowerCase(), 'admin') &&
+    safeStringEquals(clean, 'ananya')
+  ) {
     return { matched: true, resolvedUsername: 'ananya' };
   }
   return { matched: false, resolvedUsername: configured };
@@ -131,7 +138,7 @@ export function verifyAdminCredentials(username?: string, password?: string): bo
 }
 
 /**
- * Database-backed credential verification (checks custom DB password hash first, else env fallback)
+ * Database-backed credential verification (checks DB password hash persisted in PostgreSQL, else env fallback)
  */
 export async function verifyAdminCredentialsAsync(
   username?: string,
@@ -164,23 +171,13 @@ export async function verifyAdminCredentialsAsync(
 }
 
 /**
- * Verifies user-supplied Recovery PIN (stored hashed in DB) or ADMIN_RECOVERY_KEY env secret
+ * Constant-time check against optional emergency env ADMIN_RECOVERY_KEY
  */
-export function verifyRecoverySecret(
-  inputSecret?: string | null,
-  record?: AdminCredentialRecord | null
-): boolean {
-  const cleaned = (inputSecret || '').trim();
-  if (!cleaned) return false;
-
-  if (record?.recovery_pin_hash && verifyHashedSecret(cleaned, record.recovery_pin_hash)) {
-    return true;
-  }
+export function matchesEnvRecoveryKey(inputCode?: string | null): boolean {
   const envKey = process.env.ADMIN_RECOVERY_KEY?.trim();
-  if (envKey && safeStringEquals(cleaned, envKey)) {
-    return true;
-  }
-  return false;
+  const trimmedInput = (inputCode || '').trim();
+  if (!envKey || !trimmedInput) return false;
+  return safeStringEquals(trimmedInput, envKey);
 }
 
 /**
@@ -190,7 +187,7 @@ export function createSessionToken(
   username: string,
   options: { ttlMs?: number; authVersion?: number } = {}
 ): string {
-  const { ttlMs = 12 * 60 * 60 * 1000, authVersion = 1 } = options;
+  const { ttlMs = 4 * 60 * 60 * 1000, authVersion = 1 } = options;
   const payload: SessionPayload = {
     username,
     ver: authVersion,
@@ -258,82 +255,35 @@ export async function getAdminSession(): Promise<SessionPayload | null> {
 }
 
 /**
- * Upserts admin_credentials row for id = 'primary'
+ * Updates primary admin_credentials password hash & bumps auth_version
  */
 export async function upsertPrimaryAdminCredentials(fields: {
   username?: string;
   passwordHash?: string | null;
-  clearPasswordHash?: boolean;
-  recoveryEmail?: string | null;
-  recoveryPinHash?: string | null;
-  resetOtpHash?: string | null;
-  resetOtpExpires?: string | null;
   bumpAuthVersion?: boolean;
 }): Promise<AdminCredentialRecord> {
   const existing = await getAdminCredentialRecord();
   const nowIso = new Date().toISOString();
   const nextUsername = fields.username?.trim() || existing?.username || ADMIN_USERNAME;
-  const nextPasswordHash = fields.clearPasswordHash
-    ? null
-    : fields.passwordHash !== undefined
-    ? fields.passwordHash
-    : existing?.password_hash || null;
-  const nextRecoveryEmail =
-    fields.recoveryEmail !== undefined ? fields.recoveryEmail : existing?.recovery_email || null;
-  const nextRecoveryPinHash =
-    fields.recoveryPinHash !== undefined
-      ? fields.recoveryPinHash
-      : existing?.recovery_pin_hash || null;
-  const nextOtpHash =
-    fields.resetOtpHash !== undefined ? fields.resetOtpHash : existing?.reset_otp_hash || null;
-  const nextOtpExpires =
-    fields.resetOtpExpires !== undefined
-      ? fields.resetOtpExpires
-      : existing?.reset_otp_expires || null;
-  const nextVersion =
-    (Number(existing?.auth_version || 1)) + (fields.bumpAuthVersion ? 1 : 0);
+  const nextPasswordHash =
+    fields.passwordHash !== undefined ? fields.passwordHash : existing?.password_hash || null;
+  const nextVersion = Number(existing?.auth_version || 1) + (fields.bumpAuthVersion ? 1 : 0);
 
   if (existing) {
     await query(
       `UPDATE admin_credentials
        SET username = $1,
            password_hash = $2,
-           recovery_email = $3,
-           recovery_pin_hash = $4,
-           reset_otp_hash = $5,
-           reset_otp_expires = $6,
-           auth_version = $7,
-           updated_at = $8
-       WHERE id = $9`,
-      [
-        nextUsername,
-        nextPasswordHash,
-        nextRecoveryEmail,
-        nextRecoveryPinHash,
-        nextOtpHash,
-        nextOtpExpires,
-        nextVersion,
-        nowIso,
-        'primary',
-      ]
+           auth_version = $3,
+           updated_at = $4
+       WHERE id = $5`,
+      [nextUsername, nextPasswordHash, nextVersion, nowIso, 'primary']
     );
   } else {
     await query(
-      `INSERT INTO admin_credentials (
-        id, username, password_hash, recovery_email, recovery_pin_hash,
-        reset_otp_hash, reset_otp_expires, auth_version, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        'primary',
-        nextUsername,
-        nextPasswordHash,
-        nextRecoveryEmail,
-        nextRecoveryPinHash,
-        nextOtpHash,
-        nextOtpExpires,
-        nextVersion,
-        nowIso,
-      ]
+      `INSERT INTO admin_credentials (id, username, password_hash, auth_version, updated_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      ['primary', nextUsername, nextPasswordHash, nextVersion, nowIso]
     );
   }
 
@@ -341,10 +291,6 @@ export async function upsertPrimaryAdminCredentials(fields: {
     id: 'primary',
     username: nextUsername,
     password_hash: nextPasswordHash,
-    recovery_email: nextRecoveryEmail,
-    recovery_pin_hash: nextRecoveryPinHash,
-    reset_otp_hash: nextOtpHash,
-    reset_otp_expires: nextOtpExpires,
     auth_version: nextVersion,
     updated_at: nowIso,
   };
