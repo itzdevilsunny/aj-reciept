@@ -26,14 +26,15 @@ export default function KhataPage() {
 
   const fetchKhata = () => {
     setLoading(true);
-    fetch(`/api/khata?pending=${onlyPending}`)
+    fetch(`/api/khata?pending=${onlyPending}`, { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
-        setCustomers(data);
+        setCustomers(Array.isArray(data) ? data : []);
         setLoading(false);
       })
       .catch((err) => {
         console.error(err);
+        setCustomers([]);
         setLoading(false);
       });
   };
@@ -78,7 +79,7 @@ export default function KhataPage() {
     setLedgerCust(cust);
     setLoadingLedger(true);
     try {
-      const res = await fetch(`/api/customers/${cust.id}`);
+      const res = await fetch(`/api/customers/${cust.id}`, { cache: 'no-store' });
       const data = await res.json();
       setLedgerEntries(data.ledger || []);
     } catch (err) {
@@ -90,12 +91,13 @@ export default function KhataPage() {
 
   const filtered = customers.filter(
     (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.includes(search) ||
+      String(c.name || '').toLowerCase().includes(search.toLowerCase()) ||
+      String(c.phone || '').includes(search) ||
+      String(c.customer_code || '').includes(search) ||
       (c.village_address && c.village_address.toLowerCase().includes(search.toLowerCase()))
   );
 
-  const totalDues = customers.reduce((sum, c) => sum + Number(c.khata_balance || 0), 0);
+  const totalDues = customers.reduce((sum, c) => sum + Number(c.running_due_balance ?? c.khata_balance ?? 0), 0);
 
   return (
     <div className="flex flex-col w-full pb-24 px-space-md">

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { query, transaction, getDatabaseType } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
-import { amountInWordsIndian, computeAutoRoundOff } from '@/lib/number-to-words';
+import { amountInWordsIndian, computeAutoRoundOff, isSilverItem } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -240,7 +240,7 @@ export async function PUT(
         return {
           id: crypto.randomUUID(),
           sr_no: srNo,
-          item_type: item.item_type || 'gold',
+          item_type: isSilverItem(purity, desc) ? 'silver' : 'gold',
           name: desc,
           description: desc,
           purity,

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
+import { isSilverItem } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
     `SELECT
        ri.item_type,
        ri.purity,
+       COALESCE(ri.description, ri.name) as desc_name,
        COALESCE(ri.net_wt, ri.net_weight, 0) as wt
      FROM receipt_items ri
      INNER JOIN receipts r ON r.id = ri.receipt_id
@@ -72,11 +74,11 @@ export async function GET(request: Request) {
   let silverSoldGrams = 0;
   for (const row of itemsRes.rows) {
     const wt = Number(row.wt || 0);
-    const purity = String(row.purity || '').toLowerCase();
-    const itype = String(row.item_type || '').toLowerCase();
-    if (itype === 'silver' || purity.includes('silver') || purity.includes('925') || purity.includes('999 fine')) {
+    const purity = String(row.purity || '');
+    if (purity.toLowerCase().includes('service')) continue;
+    if (isSilverItem(purity, row.desc_name)) {
       silverSoldGrams += wt;
-    } else if (!purity.includes('service')) {
+    } else {
       goldSoldGrams += wt;
     }
   }

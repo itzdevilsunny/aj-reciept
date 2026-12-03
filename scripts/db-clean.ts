@@ -22,8 +22,9 @@ async function cleanDatabase() {
     rates: rates.rows[0]?.c,
   });
 
-  console.log('Purging test records (preserving shops and bullion_rates)...');
+  console.log('Purging test records (preserving shops, bullion_rates, and admin auth)...');
   await query('DELETE FROM customer_ledger');
+  await query('DELETE FROM dues_payments');
   await query('DELETE FROM payments');
   await query('DELETE FROM receipt_adjustments');
   await query('DELETE FROM receipt_items');

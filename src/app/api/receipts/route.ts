@@ -7,6 +7,7 @@ import {
   amountInWordsIndian,
   computeAutoRoundOff,
   formatTimeHHMMSS,
+  isSilverItem,
 } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
@@ -332,7 +333,7 @@ export async function POST(request: Request) {
         return {
           id: crypto.randomUUID(),
           sr_no: srNo,
-          item_type: item.item_type || (String(purity).toLowerCase().includes('999') || String(purity).toLowerCase().includes('925') || desc.toLowerCase().includes('silver') ? 'silver' : 'gold'),
+          item_type: isSilverItem(purity, desc) ? 'silver' : 'gold',
           name: desc,
           description: desc,
           purity,
