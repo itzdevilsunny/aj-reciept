@@ -10,6 +10,7 @@ import {
   computeAutoRoundOff,
   formatDateDDMMYYYY,
   formatTimeHHMMSS,
+  isReturnItem,
   isSilverItem,
 } from '@/lib/number-to-words';
 import { exportElementToPdf } from '@/lib/pdf-export';
@@ -104,6 +105,7 @@ export default function CashMemoBuilderPage() {
 
   // 8-Column Ornament Items
   const [items, setItems] = useState<BuilderItem[]>([createEmptyItem(1, 0)]);
+  const [returnPresetMode, setReturnPresetMode] = useState(false);
 
   // Built-in Reverse Budget-to-Weight Calculator (Percentage Making only)
   const [showBudgetCalc, setShowBudgetCalc] = useState(false);
@@ -325,6 +327,24 @@ export default function CashMemoBuilderPage() {
           }
         }
 
+        // Enforce negative weights & subtraction automatically on Old Gold / Return items
+        const isReturn = isReturnItem(next.purity, next.description);
+        if (isReturn) {
+          if (Number(next.gross_wt || 0) > 0) {
+            next.gross_wt = Number((-Math.abs(Number(next.gross_wt))).toFixed(3));
+          }
+          if (Number(next.net_wt || 0) > 0) {
+            next.net_wt = Number((-Math.abs(Number(next.net_wt))).toFixed(3));
+          }
+        } else if ('purity' in patch) {
+          if (Number(next.gross_wt || 0) < 0) {
+            next.gross_wt = Number(Math.abs(Number(next.gross_wt)).toFixed(3));
+          }
+          if (Number(next.net_wt || 0) < 0) {
+            next.net_wt = Number(Math.abs(Number(next.net_wt)).toFixed(3));
+          }
+        }
+
         // Re-enable auto-calculation if user edits any underlying math field
         if (
           'purity' in patch ||
@@ -338,23 +358,33 @@ export default function CashMemoBuilderPage() {
           next.manual_amount_override = false;
         }
 
-        // Silver = per_gram (₹/g) ONLY; Gold = percentage (%) out of Rate ONLY
+        // Return items carry zero making charge; Silver = ₹/g; Gold = %
         const silver = isSilverItem(next.purity, next.description);
-        next.making_charge_type = silver ? 'per_gram' : 'percent';
-        const absNet = Math.abs(Number(next.net_wt || 0));
+        if (isReturn) {
+          next.making_charge_type = 'percent';
+          next.making_charge_rate = 0;
+          next.making_charge = 0;
+        } else {
+          next.making_charge_type = silver ? 'per_gram' : 'percent';
+          const absNet = Math.abs(Number(next.net_wt || 0));
+          const rate = Number(next.rate || 0);
+          const mRate = Math.max(0, Number(next.making_charge_rate || 0));
+
+          next.making_charge = silver
+            ? Number((absNet * mRate).toFixed(2))
+            : Number((absNet * rate * (mRate / 100)).toFixed(2));
+        }
+
+        // Auto-update line total Amount unless manually overridden (always negative for return rows)
         const rate = Number(next.rate || 0);
-        const mRate = Math.max(0, Number(next.making_charge_rate || 0));
-
-        next.making_charge = silver
-          ? Number((absNet * mRate).toFixed(2))
-          : Number((absNet * rate * (mRate / 100)).toFixed(2));
-
-        // Auto-update line total Amount unless manually overridden
         if (!next.manual_amount_override && !('amount' in patch)) {
           const netVal = Number(next.net_wt || 0) * rate;
           const signMaking =
             Number(next.net_wt || 0) < 0 ? -Math.abs(Number(next.making_charge || 0)) : Number(next.making_charge || 0);
           next.amount = Number((netVal + signMaking).toFixed(2));
+        }
+        if (isReturn && Number(next.amount || 0) > 0) {
+          next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
         }
 
         return next;
@@ -385,13 +415,16 @@ export default function CashMemoBuilderPage() {
     });
   };
 
-  // Apply 1-tap preset chip
-  const applyPresetChip = (preset: (typeof QUICK_ITEM_PRESETS)[number]) => {
+  // Apply 1-tap preset chip (supports both Sale (+) and Old Return (-) mode!)
+  const applyPresetChip = (preset: (typeof QUICK_ITEM_PRESETS)[number], forceReturn = false) => {
+    const asReturn = forceReturn || returnPresetMode || preset.metal === 'old';
     const rate =
       preset.metal === 'old'
         ? getRateForPurity('24K (999)')
         : preset.metal === 'silver'
         ? getRateForPurity(preset.purity)
+        : asReturn
+        ? getRateForPurity('24K (999)')
         : preset.metal === '24k'
         ? getRateForPurity('24K (999)')
         : preset.metal === '18k'
@@ -402,23 +435,32 @@ export default function CashMemoBuilderPage() {
         ? 0
         : getRateForPurity('22K (916)');
 
+    const desc =
+      asReturn && preset.metal !== 'old'
+        ? `Old ${preset.description} Return`
+        : preset.description;
+    const purity = asReturn ? 'Old Metal' : preset.purity;
+    const makingType = asReturn ? 'percent' : preset.defaultMakingType;
+
     // If last row has empty description, populate it instead of appending extra empty row
     const emptyIdx = items.findIndex((it) => !it.description.trim() && it.gross_wt === 0 && it.net_wt === 0);
     if (emptyIdx >= 0) {
       updateItem(emptyIdx, {
-        description: preset.description,
-        purity: preset.purity,
+        description: desc,
+        purity,
         rate,
-        making_charge_type: preset.defaultMakingType,
-        show_advanced: preset.metal === 'old',
+        making_charge_type: makingType,
+        making_charge_rate: 0,
+        show_advanced: asReturn,
       });
     } else {
       const nextSr = items.length + 1;
       const newItem = createEmptyItem(nextSr, rate);
-      newItem.description = preset.description;
-      newItem.purity = preset.purity;
-      newItem.making_charge_type = preset.defaultMakingType;
-      newItem.show_advanced = preset.metal === 'old';
+      newItem.description = desc;
+      newItem.purity = purity;
+      newItem.making_charge_type = makingType;
+      newItem.making_charge_rate = 0;
+      newItem.show_advanced = asReturn;
       setItems([...items, newItem]);
     }
   };
@@ -513,8 +555,11 @@ export default function CashMemoBuilderPage() {
   const totalNetWt = Number(items.reduce((s, it) => s + Number(it.net_wt || 0), 0).toFixed(3));
   const itemsSubtotal = Number(items.reduce((s, it) => s + Number(it.amount || 0), 0).toFixed(2));
 
-  const afterDiscount = Math.max(0, Number((itemsSubtotal - Number(discountAmount || 0)).toFixed(2)));
-  const gstAmount = applyGst ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
+  const afterDiscount =
+    itemsSubtotal >= 0
+      ? Math.max(0, Number((itemsSubtotal - Number(discountAmount || 0)).toFixed(2)))
+      : Number((itemsSubtotal - Number(discountAmount || 0)).toFixed(2));
+  const gstAmount = applyGst && afterDiscount > 0 ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
   const rawCurrentBill = afterDiscount + gstAmount;
 
   const autoRo = computeAutoRoundOff(rawCurrentBill);
@@ -1046,24 +1091,44 @@ export default function CashMemoBuilderPage() {
               </div>
             </div>
 
-            {/* 1-Tap Quick Ornament Presets */}
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_ITEM_PRESETS.map((preset) => (
+            {/* 1-Tap Quick Ornament Presets + Return Mode Toggle */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+                <span className="font-semibold text-on-surface-variant">
+                  {returnPresetMode
+                    ? '🔴 वापसी मोड चालू है — नीचे कोई भी आभूषण चुनने पर कुल से घटेगा (-):'
+                    : 'आभूषण चुनें (Tap to Add):'}
+                </span>
                 <button
-                  key={preset.label}
                   type="button"
-                  onClick={() => applyPresetChip(preset)}
-                  className={`px-2 py-1 rounded-full text-[11px] font-semibold border transition-all ${
-                    preset.metal === 'old'
-                      ? 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
-                      : preset.metal === 'silver'
-                      ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
-                      : 'bg-amber-50 text-[#7c5800] border-amber-300 hover:bg-amber-100'
+                  onClick={() => setReturnPresetMode(!returnPresetMode)}
+                  className={`px-2 py-0.5 rounded-full font-bold border transition-all ${
+                    returnPresetMode
+                      ? 'bg-error text-on-error border-error shadow-sm'
+                      : 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
                   }`}
                 >
-                  + {preset.label}
+                  {returnPresetMode ? '✓ Old Return (-) Mode ON' : '⇄ Old Return (-) Mode'}
                 </button>
-              ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_ITEM_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyPresetChip(preset)}
+                    className={`px-2 py-1 rounded-full text-[11px] font-semibold border transition-all ${
+                      preset.metal === 'old' || returnPresetMode
+                        ? 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
+                        : preset.metal === 'silver'
+                        ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
+                        : 'bg-amber-50 text-[#7c5800] border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    {returnPresetMode && preset.metal !== 'old' ? `− Old ${preset.label}` : `+ ${preset.label}`}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Built-In Budget-to-Weight Smart Calculator */}
@@ -1131,13 +1196,28 @@ export default function CashMemoBuilderPage() {
 
             {/* Item Rows */}
             <div className="space-y-2.5">
-              {items.map((item, idx) => (
+              {items.map((item, idx) => {
+                const isRowReturn = isReturnItem(item.purity, item.description);
+                return (
                 <div
                   key={item.id}
-                  className="p-2.5 rounded-xl bg-surface-container-low border border-surface-container space-y-2"
+                  className={`p-2.5 rounded-xl border space-y-2 ${
+                    isRowReturn
+                      ? 'bg-error-container/10 border-error/40'
+                      : 'bg-surface-container-low border-surface-container'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-secondary">#{item.sr_no}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`text-xs font-bold ${isRowReturn ? 'text-error' : 'text-secondary'}`}>
+                        #{item.sr_no}
+                      </span>
+                      {isRowReturn && (
+                        <span className="px-1.5 py-0.5 rounded bg-error text-on-error text-[9.5px] font-bold">
+                          RETURN (−) कुल से घटेगा
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -1198,6 +1278,40 @@ export default function CashMemoBuilderPage() {
                       />
                     </div>
                   </div>
+
+                  {/* Quick Returned Ornament Selector inside any Old Gold / Return row */}
+                  {isRowReturn && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      <span className="text-[9.5px] font-bold text-error mr-0.5">वापस आभूषण चुनें:</span>
+                      {QUICK_ITEM_PRESETS.filter((p) => p.metal !== 'old' && p.purity !== 'Service').map((p) => {
+                        const targetDesc = `Old ${p.description} Return`;
+                        const active = item.description.toLowerCase() === targetDesc.toLowerCase();
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() =>
+                              updateItem(idx, {
+                                description: targetDesc,
+                                purity: 'Old Metal',
+                                rate:
+                                  p.metal === 'silver'
+                                    ? getRateForPurity(p.purity)
+                                    : getRateForPurity('24K (999)'),
+                              })
+                            }
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
+                              active
+                                ? 'bg-error text-on-error border-error'
+                                : 'bg-white text-error border-error/30 hover:bg-error-container/20'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Gross Wt, Net Wt, Rate, Making (3 modes: ₹/g | Flat | %), Amount */}
                   <div className="grid grid-cols-6 sm:grid-cols-[1fr_1fr_1fr_1fr_1.25fr] gap-1.5">
@@ -1406,7 +1520,8 @@ export default function CashMemoBuilderPage() {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

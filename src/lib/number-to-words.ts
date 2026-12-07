@@ -136,6 +136,17 @@ export function computeAutoRoundOff(rawTotal: number): { roundOff: number; round
  * Resolves effective making percentage out of metal value/rate for percentage-only display
  * (supports native 'percent' mode and converts legacy flat/per_gram records cleanly).
  */
+export function isReturnItem(purity?: string | null, description?: string | null): boolean {
+  const p = String(purity || '').toLowerCase();
+  const d = String(description || '').toLowerCase();
+  return (
+    p.includes('old') ||
+    /\bold\b/.test(d) ||
+    d.includes('return') ||
+    d.includes('वापसी')
+  );
+}
+
 export function isSilverItem(purity?: string | null, description?: string | null): boolean {
   const p = String(purity || '').toLowerCase();
   const d = String(description || '').toLowerCase();

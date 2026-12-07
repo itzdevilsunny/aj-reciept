@@ -110,11 +110,6 @@ export default function JewelleryMemoVoucher({
             </p>
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-900 mt-0.5">
               {phone}
-              {shop?.gstin ? (
-                <span className="ml-2 font-mono text-[9.5px] font-semibold text-slate-600">
-                  • GSTIN: {shop.gstin}
-                </span>
-              ) : null}
             </p>
             <p className="text-[9.5px] font-bold text-[#7c5800] mt-0.5">
               750.18K, 916.22K • Govt BIS Hallmark &amp; HUID Accredited Retailer

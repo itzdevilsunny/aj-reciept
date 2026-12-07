@@ -8,6 +8,7 @@ import {
   amountInWordsIndian,
   computeAutoRoundOff,
   formatDateDDMMYYYY,
+  isReturnItem,
 } from '../src/lib/number-to-words';
 
 function assert(condition: boolean, msg: string) {
@@ -147,4 +148,6 @@ assert(waUrl.includes(encodeURIComponent('2. *14K Gold Pendant')), 'WhatsApp URL
 assert(waUrl.includes(encodeURIComponent('3. *Silver Payal')), 'WhatsApp URL includes Silver Payal item');
 assert(mailUrl.includes(encodeURIComponent('2. *14K Gold Pendant')), 'Email mailto URL includes all items');
 assert(mailUrl.includes(encodeURIComponent('3. *Silver Payal')), 'Email mailto URL includes Silver Payal');
+assert(isReturnItem('Old Metal', 'Old Gold Ring Return') === true, 'Old Metal return detected');
+assert(isReturnItem('22K (916)', 'Gold Ring') === false, 'Normal Gold Ring is sale item');
 console.log('✅ Share formatting (multi-item WhatsApp & Email) tests passed.');

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
 import { MemoType } from '@/lib/types';
-import { computeAutoRoundOff, getItemMakingPercent, isSilverItem } from '@/lib/number-to-words';
+import { computeAutoRoundOff, getItemMakingPercent, isReturnItem, isSilverItem } from '@/lib/number-to-words';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { shareBillOnWhatsApp, shareBillViaEmail } from '@/lib/share-bill';
 
@@ -185,24 +185,47 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
             next.less_wt = 0;
           }
         }
+        const isReturn = isReturnItem(next.purity, next.description);
+        if (isReturn) {
+          if (Number(next.gross_wt || 0) > 0) {
+            next.gross_wt = Number((-Math.abs(Number(next.gross_wt))).toFixed(3));
+          }
+          if (Number(next.net_wt || 0) > 0) {
+            next.net_wt = Number((-Math.abs(Number(next.net_wt))).toFixed(3));
+          }
+        } else if ('purity' in patch) {
+          if (Number(next.gross_wt || 0) < 0) {
+            next.gross_wt = Number(Math.abs(Number(next.gross_wt)).toFixed(3));
+          }
+          if (Number(next.net_wt || 0) < 0) {
+            next.net_wt = Number(Math.abs(Number(next.net_wt)).toFixed(3));
+          }
+        }
         if (
           'gross_wt' in patch ||
           'less_wt' in patch ||
           'net_wt' in patch ||
           'rate' in patch ||
           'making_charge_type' in patch ||
-          'making_charge_rate' in patch
+          'making_charge_rate' in patch ||
+          'purity' in patch
         ) {
           next.manual_amount_override = false;
         }
         const silver = isSilverItem(next.purity, next.description);
-        next.making_charge_type = silver ? 'per_gram' : 'percent';
-        const absNet = Math.abs(Number(next.net_wt || 0));
         const rate = Number(next.rate || 0);
-        const mRate = Math.max(0, Number(next.making_charge_rate || 0));
-        next.making_charge = silver
-          ? Number((absNet * mRate).toFixed(2))
-          : Number((absNet * rate * (mRate / 100)).toFixed(2));
+        if (isReturn) {
+          next.making_charge_type = 'percent';
+          next.making_charge_rate = 0;
+          next.making_charge = 0;
+        } else {
+          next.making_charge_type = silver ? 'per_gram' : 'percent';
+          const absNet = Math.abs(Number(next.net_wt || 0));
+          const mRate = Math.max(0, Number(next.making_charge_rate || 0));
+          next.making_charge = silver
+            ? Number((absNet * mRate).toFixed(2))
+            : Number((absNet * rate * (mRate / 100)).toFixed(2));
+        }
         if (!next.manual_amount_override && !('amount' in patch)) {
           const val = Number(next.net_wt || 0) * rate;
           const mk =
@@ -210,6 +233,9 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
               ? -Math.abs(Number(next.making_charge || 0))
               : Number(next.making_charge || 0);
           next.amount = Number((val + mk).toFixed(2));
+        }
+        if (isReturn && Number(next.amount || 0) > 0) {
+          next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
         }
         return next;
       });

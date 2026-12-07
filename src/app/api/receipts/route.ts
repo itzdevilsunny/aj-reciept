@@ -7,6 +7,7 @@ import {
   amountInWordsIndian,
   computeAutoRoundOff,
   formatTimeHHMMSS,
+  isReturnItem,
   isSilverItem,
 } from '@/lib/number-to-words';
 
@@ -289,28 +290,37 @@ export async function POST(request: Request) {
         const desc = String(item.description || item.name || 'Gold Ornament').trim();
         const purity = item.purity || '22K (916)';
         const pcs = Math.max(0, Math.round(Number(item.pcs ?? 1)));
-        const grossWt = Number(item.gross_wt ?? item.gross_weight ?? 0);
+        const isReturn = isReturnItem(purity, desc);
+        let grossWt = Number(item.gross_wt ?? item.gross_weight ?? 0);
         const lessWt = Number(item.less_wt ?? 0);
+        if (isReturn && grossWt > 0) {
+          grossWt = -grossWt;
+        }
         const computedNet =
           grossWt < 0
             ? Number((-(Math.max(0, Math.abs(grossWt) - lessWt))).toFixed(3))
             : Number((grossWt - lessWt).toFixed(3));
-        const netWt =
+        let netWt =
           item.net_wt !== undefined && item.net_wt !== null
             ? Number(item.net_wt)
             : item.net_weight !== undefined && item.net_weight !== null
               ? Number(item.net_weight)
               : computedNet;
+        if (isReturn && netWt > 0) {
+          netWt = -netWt;
+        }
         const rate = Number(item.rate ?? item.metal_rate ?? 0);
 
-        const makingType =
-          item.making_charge_type === 'per_gram' || item.making_charge_type === 'percent'
+        const makingType = isReturn
+          ? 'percent'
+          : item.making_charge_type === 'per_gram' || item.making_charge_type === 'percent'
             ? item.making_charge_type
             : 'flat';
-        const makingRate = Number(item.making_charge_rate ?? item.making_charge ?? 0);
+        const makingRate = isReturn ? 0 : Number(item.making_charge_rate ?? item.making_charge ?? 0);
         const metalVal = Number((netWt * rate).toFixed(2));
-        const makingCharge =
-          makingType === 'percent'
+        const makingCharge = isReturn
+          ? 0
+          : makingType === 'percent'
             ? Number((Math.abs(metalVal) * (Math.max(0, makingRate) / 100)).toFixed(2))
             : makingType === 'per_gram' && makingRate > 0
               ? Number((Math.abs(netWt) * makingRate).toFixed(2))
@@ -319,10 +329,13 @@ export async function POST(request: Request) {
                 : Number(makingRate.toFixed(2));
 
         const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
-        const amount =
+        let amount =
           item.manual_amount_override && item.amount !== undefined
             ? Number(Number(item.amount).toFixed(2))
             : computedAmt;
+        if (isReturn && amount > 0) {
+          amount = -amount;
+        }
 
         totalGrossWt += grossWt;
         totalNetWt += netWt;
@@ -357,8 +370,8 @@ export async function POST(request: Request) {
       itemsSubtotal = Number(itemsSubtotal.toFixed(2));
 
       // 5. Discount, optional GST (3%), Round Off, Current Bill Total, 4-Metric Khata Block
-      const afterDiscount = Math.max(0, itemsSubtotal - numDiscount);
-      const gstAmount = apply_gst ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
+      const afterDiscount = itemsSubtotal >= 0 ? Math.max(0, itemsSubtotal - numDiscount) : itemsSubtotal - numDiscount;
+      const gstAmount = apply_gst && afterDiscount > 0 ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
       const rawCurrentBill = afterDiscount + gstAmount;
 
       const autoRo = computeAutoRoundOff(rawCurrentBill);
