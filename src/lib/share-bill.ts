@@ -1,5 +1,6 @@
 import { generatePdfFile, generatePdfBase64, exportElementToPdf } from './pdf-export';
-import { formatDateDDMMYYYY, getItemMakingPercent, isReturnItem, isSilverItem } from './number-to-words';
+import { formatDateDDMMYYYY, getItemMakingPercent, isSilverItem } from './number-to-words';
+import { calculateBillTotals, getLineDisplayAmount, isRowReturnItem } from './billing-math';
 
 /**
  * Structured bill sharing utility for WhatsApp & Email (Resend + mailto fallback)
@@ -68,6 +69,39 @@ export function formatBillShareText(
       ? receipt.items
       : [];
 
+  const discountAmt = Number(receipt.discount_amount ?? receipt.discount ?? 0);
+  const oldDues = Number(receipt.old_dues ?? 0);
+  const amountReceived = Number(receipt.amount_received ?? receipt.paid_amount ?? 0);
+  const computed = calculateBillTotals({
+    items: effectiveItems,
+    discountAmount: discountAmt,
+    applyGst: Boolean(receipt.apply_gst) || Number(receipt.gst_amount ?? 0) > 0,
+    requestedRoundOff:
+      receipt.round_off !== undefined && receipt.round_off !== null
+        ? Number(receipt.round_off)
+        : undefined,
+    oldDues,
+    amountReceived,
+    manualDuesOverride: Boolean(receipt.manual_dues_override),
+    requestedFinalDues:
+      receipt.final_dues !== undefined && receipt.final_dues !== null
+        ? Number(receipt.final_dues)
+        : receipt.due_balance !== undefined && receipt.due_balance !== null
+        ? Number(receipt.due_balance)
+        : undefined,
+  });
+
+  const isReturnOnly =
+    effectiveItems.length > 0 ? computed.isReturnOnly : Boolean(receipt.is_return_only);
+  const isNetReturnPayout =
+    effectiveItems.length > 0 ? computed.isNetReturnPayout : Boolean(receipt.is_net_return_payout);
+  const hasRemainingCustomerDue =
+    effectiveItems.length > 0
+      ? computed.hasRemainingCustomerDue
+      : receipt.has_remaining_customer_due !== undefined
+      ? Boolean(receipt.has_remaining_customer_due)
+      : true;
+
   let itemsFormatted = '';
   if (effectiveItems.length > 0) {
     itemsFormatted = effectiveItems
@@ -84,8 +118,8 @@ export function formatBillShareText(
         const silver = isSilverItem(it.purity, desc) || it.making_charge_type === 'per_gram';
         const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
         const makingRate = Number(it.making_charge_rate ?? 0);
-        const rawAmt = Number(it.amount ?? it.total_price ?? 0);
-        const isRet = rawAmt < 0 || isReturnItem(it.purity, desc);
+        const isRet = isRowReturnItem(it);
+        const lineAmt = getLineDisplayAmount(it, isReturnOnly);
         const makingStr = isRet
           ? '-'
           : silver
@@ -93,9 +127,10 @@ export function formatBillShareText(
             ? `Rs ${makingAmt.toLocaleString('en-IN')} (Rs ${makingRate}/g)`
             : `Rs ${makingAmt.toLocaleString('en-IN')}`
           : `${getItemMakingPercent(it)}%`;
-        const amtStr = isRet
-          ? `-Rs ${Math.abs(rawAmt).toLocaleString('en-IN')}`
-          : `Rs ${rawAmt.toLocaleString('en-IN')}`;
+        const amtStr =
+          lineAmt < 0
+            ? `-Rs ${Math.abs(lineAmt).toLocaleString('en-IN')}`
+            : `Rs ${lineAmt.toLocaleString('en-IN')}`;
         return `${idx + 1}. *${desc}${purityStr}*${huidStr}\n   Pcs: ${pcs} | Gross: ${gross}g${lessStr} | Net: ${net}g @ Rs ${rate}/g\n   Making: ${makingStr} | Amount: ${amtStr}`;
       })
       .join('\n\n');
@@ -107,40 +142,41 @@ export function formatBillShareText(
   }
 
   const totalGrossWt =
-    effectiveItems.length > 0
-      ? effectiveItems.reduce(
-          (s: number, it: any) => s + Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)),
-          0
-        )
-      : Math.abs(Number(receipt.total_gross_wt ?? 0));
+    effectiveItems.length > 0 ? computed.totalGrossWt : Math.abs(Number(receipt.total_gross_wt ?? 0));
   const totalNetWt =
-    effectiveItems.length > 0
-      ? effectiveItems.reduce(
-          (s: number, it: any) => s + Math.abs(Number(it.net_wt ?? it.net_weight ?? 0)),
-          0
-        )
-      : Math.abs(Number(receipt.total_net_wt ?? 0));
+    effectiveItems.length > 0 ? computed.totalNetWt : Math.abs(Number(receipt.total_net_wt ?? 0));
   const weightsLine =
     totalGrossWt !== 0 || totalNetWt !== 0
       ? `\n- Total Wt: Gross ${totalGrossWt.toFixed(3)}g | Net ${totalNetWt.toFixed(3)}g`
       : '';
 
-  const currentBillTotal = Number(
-    receipt.current_bill_total ?? receipt.grand_total ?? 0
-  );
-  const oldDues = Number(receipt.old_dues ?? 0);
-  const combinedTotal = Number(receipt.combined_total ?? currentBillTotal + oldDues);
-  const amountReceived = Number(receipt.amount_received ?? receipt.paid_amount ?? 0);
-  const finalDues = Number(
-    receipt.final_dues ?? receipt.due_balance ?? Math.max(0, combinedTotal - amountReceived)
-  );
+  const currentBillTotal =
+    effectiveItems.length > 0
+      ? computed.currentBillTotal
+      : Math.abs(Number(receipt.current_bill_total ?? receipt.grand_total ?? 0));
+  const combinedTotal =
+    effectiveItems.length > 0
+      ? computed.combinedTotal
+      : Math.abs(Number(receipt.combined_total ?? currentBillTotal + oldDues));
+  const finalDues =
+    effectiveItems.length > 0
+      ? computed.finalDues
+      : Math.abs(
+          Number(receipt.final_dues ?? receipt.due_balance ?? Math.max(0, combinedTotal - amountReceived))
+        );
   const ldtStr = receipt.last_deposit_date
     ? formatDateDDMMYYYY(receipt.last_deposit_date)
     : '-';
-  const discountAmt = Number(receipt.discount_amount ?? receipt.discount ?? 0);
-  const roundOff = Number(receipt.round_off ?? 0);
-  const gstAmt = Number(receipt.gst_amount ?? 0);
+  const roundOff =
+    effectiveItems.length > 0 ? computed.roundOff : Number(receipt.round_off ?? 0);
+  const gstAmt =
+    effectiveItems.length > 0 ? computed.gstAmount : Number(receipt.gst_amount ?? 0);
   const paymentMode = receipt.payment_mode || 'CASH';
+
+  const billSummaryLines =
+    isNetReturnPayout && !hasRemainingCustomerDue
+      ? `- Return Value / Payout: Rs ${currentBillTotal.toLocaleString('en-IN')}\n- Old Dues: Rs ${oldDues.toLocaleString('en-IN')}\n- *Total Return Value: Rs ${combinedTotal.toLocaleString('en-IN')}*\n- *Payout Paid (${paymentMode}): Rs ${amountReceived.toLocaleString('en-IN')}* (LDT: ${ldtStr})\n- *Return Payout Balance: Rs ${finalDues.toLocaleString('en-IN')}*`
+      : `- Current Bill Total: Rs ${currentBillTotal.toLocaleString('en-IN')}\n- Old Dues: Rs ${oldDues.toLocaleString('en-IN')}\n- *Total (Bill + Old Dues): Rs ${combinedTotal.toLocaleString('en-IN')}*\n- *Amount Received (${paymentMode}): Rs ${amountReceived.toLocaleString('en-IN')}* (LDT: ${ldtStr})\n- *Final Dues: Rs ${finalDues.toLocaleString('en-IN')}*`;
 
   const discountLine =
     discountAmt > 0 ? `\n- Discount: -Rs ${discountAmt.toLocaleString('en-IN')}` : '';
@@ -171,11 +207,7 @@ ITEMIZED DETAILS:
 ${itemsFormatted}
 -------------------------------------------
 BILL & KHATA SUMMARY:${weightsLine}${discountLine}${gstLine}${roundLine}
-- Current Bill Total: Rs ${currentBillTotal.toLocaleString('en-IN')}
-- Old Dues: Rs ${oldDues.toLocaleString('en-IN')}
-- *Total (Bill + Old Dues): Rs ${combinedTotal.toLocaleString('en-IN')}*
-- *Amount Received (${paymentMode}): Rs ${amountReceived.toLocaleString('en-IN')}* (LDT: ${ldtStr})
-- *Final Dues: Rs ${finalDues.toLocaleString('en-IN')}*
+${billSummaryLines}
 -------------------------------------------${publicUrlSection}
 Thank you for shopping with Ananya Jewellers! Visit again.`;
 }

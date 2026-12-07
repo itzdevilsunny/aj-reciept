@@ -10,6 +10,12 @@ import {
   formatDateDDMMYYYY,
   isReturnItem,
 } from '../src/lib/number-to-words';
+import {
+  calculateBillTotals,
+  getLineDisplayAmount,
+  normalizeItemWeights,
+  processBillLineItems,
+} from '../src/lib/billing-math';
 
 function assert(condition: boolean, msg: string) {
   if (!condition) {
@@ -52,12 +58,12 @@ const sampleReceipt = {
   customer_name: 'MANISH JI',
   customer_phone: '6202912850',
   customer_address: 'Naubatpur, Patna',
-  current_bill_total: 92458,
+  current_bill_total: 130692,
   old_dues: 5000,
-  combined_total: 97458,
+  combined_total: 135692,
   amount_received: 50000,
   last_deposit_date: '2026-12-01',
-  final_dues: 47458,
+  final_dues: 85692,
   payment_mode: 'CASH',
 };
 
@@ -137,9 +143,9 @@ assert(text.includes('4. *Old Gold Return'), 'Contains 4th product');
 assert(text.includes('Gross: 2.500g | Less: 0.500g | Net: 2.000g @ Rs 7,200/g'), 'Return row keeps positive weights');
 assert(text.includes('Making: - | Amount: -Rs 14,400'), 'Return row shows negative Amount only');
 assert(text.includes('Old Dues: Rs 5,000'), 'Contains Old Dues');
-assert(text.includes('*Total (Bill + Old Dues): Rs 97,458*'), 'Contains Combined Total');
+assert(text.includes('*Total (Bill + Old Dues): Rs 1,35,692*'), 'Contains Combined Total');
 assert(text.includes('*Amount Received (CASH): Rs 50,000* (LDT: 01/12/2026)'), 'Contains Amount Received & LDT');
-assert(text.includes('*Final Dues: Rs 47,458*'), 'Contains Final Dues');
+assert(text.includes('*Final Dues: Rs 85,692*'), 'Contains Final Dues');
 assert(!text.includes('\uFFFD'), 'Zero replacement chars');
 
 // Verify fallback to receipt.items when explicit items array is empty, plus WhatsApp & Email URLs
@@ -152,4 +158,58 @@ assert(mailUrl.includes(encodeURIComponent('2. *14K Gold Pendant')), 'Email mail
 assert(mailUrl.includes(encodeURIComponent('3. *Silver Payal')), 'Email mailto URL includes Silver Payal');
 assert(isReturnItem('Old Metal', 'Old Gold Ring Return') === true, 'Old Metal return detected');
 assert(isReturnItem('22K (916)', 'Gold Ring') === false, 'Normal Gold Ring is sale item');
+
+// Case B: Return-Only Mode (newItemsSubtotal === 0, returnValue = 1375 -> POSITIVE, NO Minus!)
+const returnOnlyItems = [
+  {
+    sr_no: 1,
+    description: 'Old Silver Payal Return',
+    purity: 'Old Metal',
+    pcs: 1,
+    gross_wt: 2.5,
+    less_wt: 0.5,
+    net_wt: 2.0,
+    rate: 687.5,
+    amount: 1375,
+  },
+];
+const returnOnlyTotals = calculateBillTotals({
+  items: returnOnlyItems,
+  discountAmount: 0,
+  applyGst: false,
+  oldDues: 0,
+  amountReceived: 0,
+});
+assert(returnOnlyTotals.isReturnOnly === true, 'Case B detects return-only mode');
+assert(returnOnlyTotals.newItemsSubtotal === 0 && returnOnlyTotals.returnValue === 1375, 'Case B separates newItemsSubtotal=0 and returnValue=1375');
+assert(getLineDisplayAmount(returnOnlyItems[0], returnOnlyTotals.isReturnOnly) === 1375, 'Case B line display amount stays positive 1375');
+assert(returnOnlyTotals.currentBillTotal === 1375 && returnOnlyTotals.finalDues === 1375, 'Case B totals stay positive without minus');
+assert(
+  returnOnlyTotals.amountInWords === 'Rs. One Thousand Three Hundred Seventy Five Only',
+  `Case B words must have zero Minus prefix: got ${returnOnlyTotals.amountInWords}`
+);
+const returnOnlyShare = formatBillShareText(
+  { receipt_number: '999', customer_name: 'TEST USER', items_subtotal: 1375, current_bill_total: 1375, old_dues: 0, amount_received: 0, final_dues: 1375 },
+  returnOnlyItems,
+  sampleShop
+);
+assert(returnOnlyShare.includes('Return Value / Payout: Rs 1,375'), 'Case B share uses Return Value / Payout label');
+assert(!returnOnlyShare.includes('-Rs 1,375'), 'Case B share never has minus sign on return-only item');
+
+// Case A: Mixed bill (New > Return -> subtracts; Return > New -> clean positive Net Return Payout)
+const mixedExcessReturn = processBillLineItems(
+  [
+    { description: 'Gold Ring', purity: '22K (916)', gross_wt: 2, less_wt: 0, net_wt: 2, rate: 10000, making_charge_type: 'percent', making_charge_rate: 0 },
+    { description: 'Old Gold Chain Return', purity: 'Old Metal', gross_wt: 5, less_wt: 0, net_wt: 5, rate: 10000 },
+  ],
+  () => 'id'
+);
+const excessTotals = calculateBillTotals({ items: mixedExcessReturn.processedItems, discountAmount: 0, applyGst: false, oldDues: 0, amountReceived: 0 });
+assert(excessTotals.isReturnOnly === false && excessTotals.isNetReturnPayout === true, 'Case A detects Return > New net payout');
+assert(excessTotals.currentBillTotal === 30000 && !excessTotals.amountInWords.includes('Minus'), `Case A excess return avoids double negative/Minus: ${excessTotals.amountInWords}`);
+
+// Weight consistency invariant: Net Wt > Gross Wt promotes Gross Wt cleanly
+const wtCheck = normalizeItemWeights({ gross_wt: 10, less_wt: 0, net_wt: 20 }, { net: true });
+assert(wtCheck.gross_wt === 20 && wtCheck.less_wt === 0 && wtCheck.net_wt === 20, 'Weight invariant prevents Net Wt exceeding Gross Wt');
+console.log('✅ Case A / Case B return math & weight invariant tests passed.');
 console.log('✅ Share formatting (multi-item WhatsApp & Email) tests passed.');

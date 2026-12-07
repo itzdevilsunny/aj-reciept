@@ -6,13 +6,16 @@ import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
 import RateTicker from '@/components/RateTicker';
 import { MemoType } from '@/lib/types';
 import {
-  amountInWordsIndian,
-  computeAutoRoundOff,
   formatDateDDMMYYYY,
   formatTimeHHMMSS,
   isReturnItem,
   isSilverItem,
 } from '@/lib/number-to-words';
+import {
+  calculateBillTotals,
+  isRowReturnItem,
+  normalizeItemWeights,
+} from '@/lib/billing-math';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { shareBillOnWhatsApp, shareBillViaEmail } from '@/lib/share-bill';
 
@@ -294,10 +297,25 @@ export default function CashMemoBuilderPage() {
     setPriorLdt(null);
   };
 
+  // Keep return rows positive in Return-Only mode (no new items), negative when new ornament items exist
+  const syncReturnRowSigns = (list: BuilderItem[]): BuilderItem[] => {
+    const newSubtotal = list.reduce((sum, it) => {
+      if (isRowReturnItem(it)) return sum;
+      return sum + Math.abs(Number(it.amount || 0));
+    }, 0);
+    const returnOnly = newSubtotal === 0;
+    return list.map((it) => {
+      if (!isRowReturnItem(it)) return it;
+      const absAmt = Number(Math.abs(Number(it.amount || 0)).toFixed(2));
+      const signedAmt = returnOnly ? absAmt : absAmt > 0 ? -absAmt : 0;
+      return signedAmt === it.amount ? it : { ...it, amount: signedAmt };
+    });
+  };
+
   // Core item auto-calculator (handles per_gram, flat, percent, and touch% for old gold)
   const updateItem = (index: number, patch: Partial<BuilderItem>) => {
-    setItems((prev) =>
-      prev.map((it, idx) => {
+    setItems((prev) => {
+      const updated = prev.map((it, idx) => {
         if (idx !== index) return it;
         const next: BuilderItem = { ...it, ...patch };
 
@@ -309,26 +327,17 @@ export default function CashMemoBuilderPage() {
           }
         }
 
-        // Keep all weights non-negative; sync net_wt <-> less_wt cleanly
-        next.gross_wt = Number(Math.abs(Number(next.gross_wt || 0)).toFixed(3));
-        next.less_wt = Number(Math.abs(Number(next.less_wt || 0)).toFixed(3));
-        next.net_wt = Number(Math.abs(Number(next.net_wt || 0)).toFixed(3));
+        // Normalize weights (always >= 0, Gross Wt - Less Wt = Net Wt)
+        const syncedWt = normalizeItemWeights(next, {
+          gross: 'gross_wt' in patch,
+          less: 'less_wt' in patch,
+          net: 'net_wt' in patch,
+        });
+        next.gross_wt = syncedWt.gross_wt;
+        next.less_wt = syncedWt.less_wt;
+        next.net_wt = syncedWt.net_wt;
 
-        if ('gross_wt' in patch && 'net_wt' in patch) {
-          next.less_wt =
-            next.gross_wt > 0 && next.net_wt <= next.gross_wt
-              ? Number((next.gross_wt - next.net_wt).toFixed(3))
-              : 0;
-        } else if ('gross_wt' in patch || 'less_wt' in patch) {
-          next.net_wt = Number(Math.max(0, next.gross_wt - next.less_wt).toFixed(3));
-        } else if ('net_wt' in patch) {
-          next.less_wt =
-            next.gross_wt > 0 && next.net_wt <= next.gross_wt
-              ? Number((next.gross_wt - next.net_wt).toFixed(3))
-              : 0;
-        }
-
-        // Old Gold / Return items keep positive physical weights and subtract ONLY Amount from Total
+        // Old Gold / Return items keep positive physical weights
         const isReturn = isReturnItem(next.purity, next.description);
 
         // Re-enable auto-calculation if user edits any underlying math field
@@ -361,21 +370,22 @@ export default function CashMemoBuilderPage() {
             : Number((absNet * rate * (mRate / 100)).toFixed(2));
         }
 
-        // Auto-update line total Amount unless manually overridden (negative for return rows)
+        // Auto-update line total Amount unless manually overridden (sign resolved by syncReturnRowSigns)
         const rate = Number(next.rate || 0);
         if (!next.manual_amount_override && !('amount' in patch)) {
           const netVal = Number(next.net_wt || 0) * rate;
           next.amount = isReturn
-            ? Number((-Math.abs(netVal)).toFixed(2))
+            ? Number(Math.abs(netVal).toFixed(2))
             : Number((netVal + Number(next.making_charge || 0)).toFixed(2));
         }
-        if (isReturn && Number(next.amount || 0) > 0) {
-          next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
+        if (isReturn && 'amount' in patch) {
+          next.amount = Number(Math.abs(Number(next.amount || 0)).toFixed(2));
         }
 
         return next;
-      })
-    );
+      });
+      return syncReturnRowSigns(updated);
+    });
   };
 
   // Apply Old Gold Touch % helper on a row -> converts Gross Wt * (Touch% / 100) into pure Net Wt & subtracts Amount
@@ -399,7 +409,7 @@ export default function CashMemoBuilderPage() {
       making_charge: 0,
       touch_percent: touchPct,
       manual_amount_override: false,
-      amount: Number((-Math.abs(pureNet * gold24)).toFixed(2)),
+      amount: Number(Math.abs(pureNet * gold24).toFixed(2)),
     });
   };
 
@@ -449,7 +459,7 @@ export default function CashMemoBuilderPage() {
       newItem.making_charge_type = makingType;
       newItem.making_charge_rate = 0;
       newItem.show_advanced = asReturn;
-      setItems([...items, newItem]);
+      setItems(syncReturnRowSigns([...items, newItem]));
     }
   };
 
@@ -467,7 +477,7 @@ export default function CashMemoBuilderPage() {
     const filtered = items
       .filter((_, i) => i !== index)
       .map((it, idx) => ({ ...it, sr_no: idx + 1 }));
-    setItems(filtered);
+    setItems(syncReturnRowSigns(filtered));
   };
 
   // Budget-to-Weight reverse math (Silver = ₹/g per gram, Gold = % out of rate)
@@ -507,7 +517,7 @@ export default function CashMemoBuilderPage() {
       updateItem(emptyIdx, patch);
     } else {
       const row = createEmptyItem(items.length + 1, rate);
-      setItems([...items, { ...row, ...patch }]);
+      setItems(syncReturnRowSigns([...items, { ...row, ...patch }]));
     }
     setShowBudgetCalc(false);
   };
@@ -538,30 +548,42 @@ export default function CashMemoBuilderPage() {
       .catch(() => {});
   };
 
-  // Live Aggregate Calculations
-  const totalGrossWt = Number(items.reduce((s, it) => s + Number(it.gross_wt || 0), 0).toFixed(3));
-  const totalNetWt = Number(items.reduce((s, it) => s + Number(it.net_wt || 0), 0).toFixed(3));
-  const itemsSubtotal = Number(items.reduce((s, it) => s + Number(it.amount || 0), 0).toFixed(2));
+  // Live Aggregate Calculations (Case A: subtract returns from new items; Case B: positive Return-Only)
+  const billTotals = calculateBillTotals({
+    items,
+    discountAmount: Number(discountAmount || 0),
+    applyGst,
+    requestedRoundOff: manualRoundOff ? Number(customRoundOff || 0) : undefined,
+    oldDues: Number(oldDues || 0),
+    amountReceived: Number(amountReceived || 0),
+    manualDuesOverride,
+    requestedFinalDues: manualDuesOverride ? Number(customFinalDues || 0) : undefined,
+  });
 
-  const afterDiscount =
-    itemsSubtotal >= 0
-      ? Math.max(0, Number((itemsSubtotal - Number(discountAmount || 0)).toFixed(2)))
-      : Number((itemsSubtotal - Number(discountAmount || 0)).toFixed(2));
-  const gstAmount = applyGst && afterDiscount > 0 ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
-  const rawCurrentBill = afterDiscount + gstAmount;
+  const {
+    newItemsSubtotal,
+    returnValue,
+    isReturnOnly,
+    isNetReturnPayout,
+    hasRemainingCustomerDue,
+    totalGrossWt,
+    totalNetWt,
+    itemsSubtotal,
+    gstAmount,
+    autoRoundOff,
+    roundOff: effectiveRoundOff,
+    currentBillTotal,
+    combinedTotal,
+    autoFinalDues,
+    finalDues,
+    amountInWords,
+  } = billTotals;
 
-  const autoRo = computeAutoRoundOff(rawCurrentBill);
-  const effectiveRoundOff = manualRoundOff ? Number(customRoundOff || 0) : autoRo.roundOff;
-  const currentBillTotal = Number((rawCurrentBill + effectiveRoundOff).toFixed(2));
-
-  const combinedTotal = Number((currentBillTotal + Number(oldDues || 0)).toFixed(2));
+  const autoRo = { roundOff: autoRoundOff, roundedTotal: currentBillTotal };
   const numReceived = Math.max(0, Number(amountReceived || 0));
-  const autoFinalDues = Number(Math.max(0, combinedTotal - numReceived).toFixed(2));
   const changeReturn = numReceived > combinedTotal ? Number((numReceived - combinedTotal).toFixed(2)) : 0;
-  const finalDues = manualDuesOverride ? Number(customFinalDues || 0) : autoFinalDues;
   const isManualDuesDivergent = manualDuesOverride && Math.abs(finalDues - autoFinalDues) > 0.01;
   const effectiveLdt = numReceived > 0 ? billDate : priorLdt;
-  const amountInWords = amountInWordsIndian(currentBillTotal);
 
   const livePreviewReceipt = {
     memo_type: memoType,
@@ -575,6 +597,11 @@ export default function CashMemoBuilderPage() {
     customer_address: customerAddress,
     total_gross_wt: totalGrossWt,
     total_net_wt: totalNetWt,
+    new_items_subtotal: newItemsSubtotal,
+    return_value: returnValue,
+    is_return_only: isReturnOnly,
+    is_net_return_payout: isNetReturnPayout,
+    has_remaining_customer_due: hasRemainingCustomerDue,
     items_subtotal: itemsSubtotal,
     discount_amount: discountAmount,
     round_off: effectiveRoundOff,
@@ -1201,8 +1228,14 @@ export default function CashMemoBuilderPage() {
                         #{item.sr_no}
                       </span>
                       {isRowReturn && (
-                        <span className="px-1.5 py-0.5 rounded bg-error text-on-error text-[9.5px] font-bold">
-                          RETURN (−) कुल से घटेगा
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                            isReturnOnly
+                              ? 'bg-amber-600 text-white'
+                              : 'bg-error text-on-error'
+                          }`}
+                        >
+                          {isReturnOnly ? 'RETURN VALUE (वापसी राशि)' : 'RETURN (−) कुल से घटेगा'}
                         </span>
                       )}
                     </div>
@@ -1416,11 +1449,11 @@ export default function CashMemoBuilderPage() {
                     </div>
                   </div>
 
-                  {/* Live Math Transparency Strip (Return = Minus Amount; Silver = ₹/g; Gold = % Making) */}
+                  {/* Live Math Transparency Strip (Case A = Minus Amount; Case B Return-Only = Positive Return Value) */}
                   {(item.net_wt !== 0 || item.amount !== 0) && (
                     <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-surface-container">
                       <span className="font-mono">
-                        {isRowReturn || item.amount < 0 ? '(-) ' : ''}
+                        {isRowReturn && !isReturnOnly ? '(-) ' : ''}
                         {Math.abs(item.net_wt).toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')}
                         {isRowReturn
                           ? ''
@@ -1434,10 +1467,18 @@ export default function CashMemoBuilderPage() {
                       </span>
                       <span
                         className={`font-mono font-bold ${
-                          isRowReturn || item.amount < 0 ? 'text-error' : 'text-secondary'
+                          isRowReturn && !isReturnOnly
+                            ? 'text-error'
+                            : isRowReturn
+                            ? 'text-amber-700'
+                            : 'text-secondary'
                         }`}
                       >
-                        = {item.amount < 0 ? `-₹${Math.abs(item.amount).toLocaleString('en-IN')}` : `₹${item.amount.toLocaleString('en-IN')}`}
+                        {isRowReturn && isReturnOnly
+                          ? `= ₹${Math.abs(item.amount).toLocaleString('en-IN')} (वापसी राशि)`
+                          : item.amount < 0
+                          ? `= -₹${Math.abs(item.amount).toLocaleString('en-IN')}`
+                          : `= ₹${item.amount.toLocaleString('en-IN')}`}
                       </span>
                     </div>
                   )}
@@ -1651,11 +1692,15 @@ export default function CashMemoBuilderPage() {
               </div>
             )}
 
-            {/* Total Payable Banner + Quick Action Pills */}
+            {/* Total Payable / Return Payout Banner + Quick Action Pills */}
             <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-on-surface">
-                  कुल देय (Total = Bill ₹{currentBillTotal.toLocaleString('en-IN')} + Old ₹{oldDues.toLocaleString('en-IN')})
+                  {isNetReturnPayout && !hasRemainingCustomerDue
+                    ? `वापसी राशि (Return Value / Payout)`
+                    : returnValue > 0 && newItemsSubtotal > 0
+                    ? `कुल देय (New ₹${newItemsSubtotal.toLocaleString('en-IN')} − Return ₹${returnValue.toLocaleString('en-IN')}${oldDues > 0 ? ` + Old ₹${oldDues.toLocaleString('en-IN')}` : ''})`
+                    : `कुल देय (Total = Bill ₹${currentBillTotal.toLocaleString('en-IN')} + Old ₹${oldDues.toLocaleString('en-IN')})`}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-secondary">
                   ₹{combinedTotal.toLocaleString('en-IN')}
@@ -1671,7 +1716,9 @@ export default function CashMemoBuilderPage() {
                   }}
                   className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-900 text-[11px] font-bold hover:bg-emerald-200"
                 >
-                  ✓ पूरा जमा (Full Paid)
+                  {isNetReturnPayout && !hasRemainingCustomerDue
+                    ? '✓ पूरा वापसी भुगतान (Full Payout)'
+                    : '✓ पूरा जमा (Full Paid)'}
                 </button>
                 <button
                   type="button"
@@ -1681,7 +1728,7 @@ export default function CashMemoBuilderPage() {
                   }}
                   className="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[11px] font-bold hover:bg-surface-container-high"
                 >
-                  50% Advance
+                  {isNetReturnPayout && !hasRemainingCustomerDue ? '50% Payout' : '50% Advance'}
                 </button>
                 <button
                   type="button"
@@ -1691,14 +1738,18 @@ export default function CashMemoBuilderPage() {
                   }}
                   className="px-2.5 py-1 rounded bg-error-container/20 text-error text-[11px] font-bold hover:bg-error-container/40"
                 >
-                  पूरा उधार (₹0 Paid)
+                  {isNetReturnPayout && !hasRemainingCustomerDue
+                    ? '₹0 Paid (Payout Pending)'
+                    : 'पूरा उधार (₹0 Paid)'}
                 </button>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-emerald-800 mb-0.5">
-                    प्राप्त राशि (Received ₹)
+                    {isNetReturnPayout && !hasRemainingCustomerDue
+                      ? 'वापसी भुगतान (Payout Paid ₹)'
+                      : 'प्राप्त राशि (Received ₹)'}
                   </label>
                   <input
                     type="number"
@@ -1720,7 +1771,15 @@ export default function CashMemoBuilderPage() {
 
                 <div>
                   <div className="flex justify-between items-center mb-0.5">
-                    <label className="text-[11px] font-bold text-error">Final Dues (₹)</label>
+                    <label
+                      className={`text-[11px] font-bold ${
+                        isNetReturnPayout && !hasRemainingCustomerDue ? 'text-amber-700' : 'text-error'
+                      }`}
+                    >
+                      {isNetReturnPayout && !hasRemainingCustomerDue
+                        ? 'Return Payout (वापसी राशि ₹)'
+                        : 'Final Dues (₹)'}
+                    </label>
                     <button
                       type="button"
                       onClick={() => {

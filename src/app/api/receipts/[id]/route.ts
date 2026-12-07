@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { query, transaction, getDatabaseType } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
-import { amountInWordsIndian, computeAutoRoundOff, isReturnItem, isSilverItem } from '@/lib/number-to-words';
+import { calculateBillTotals, processBillLineItems } from '@/lib/billing-math';
 
 export const dynamic = 'force-dynamic';
 
@@ -186,116 +186,52 @@ export async function PUT(
 
   try {
     const updated = await transaction(async (tx) => {
-      let totalGrossWt = 0;
-      let totalNetWt = 0;
-      let totalMetalValue = 0;
-      let totalMakingCharges = 0;
-      let itemsSubtotal = 0;
-
-      const processedItems = items.map((item: any, idx: number) => {
-        const srNo = Number(item.sr_no ?? idx + 1);
-        const desc = String(item.description || item.name || 'Gold Ornament').trim();
-        const purity = item.purity || '22K (916)';
-        const pcs = Math.max(0, Math.round(Number(item.pcs ?? 1)));
-        const isReturn = isReturnItem(purity, desc);
-        const grossWt = Number(Math.abs(Number(item.gross_wt ?? item.gross_weight ?? 0)).toFixed(3));
-        const lessWt = Number(Math.abs(Number(item.less_wt ?? 0)).toFixed(3));
-        const computedNet = Number(Math.max(0, grossWt - lessWt).toFixed(3));
-        const netWt =
-          item.net_wt !== undefined && item.net_wt !== null
-            ? Number(Math.abs(Number(item.net_wt)).toFixed(3))
-            : item.net_weight !== undefined && item.net_weight !== null
-            ? Number(Math.abs(Number(item.net_weight)).toFixed(3))
-            : computedNet;
-        const rate = Number(item.rate ?? item.metal_rate ?? 0);
-        const makingType = isReturn
-          ? 'percent'
-          : item.making_charge_type === 'per_gram' || item.making_charge_type === 'percent'
-          ? item.making_charge_type
-          : 'flat';
-        const makingRate = isReturn ? 0 : Number(item.making_charge_rate ?? item.making_charge ?? 0);
-        const metalVal = Number((netWt * rate).toFixed(2));
-        const makingCharge = isReturn
-          ? 0
-          : makingType === 'percent'
-            ? Number((Math.abs(metalVal) * (Math.max(0, makingRate) / 100)).toFixed(2))
-            : makingType === 'per_gram' && makingRate > 0
-            ? Number((Math.abs(netWt) * makingRate).toFixed(2))
-            : item.making_charge !== undefined && item.making_charge !== null
-            ? Number(item.making_charge)
-            : Number(makingRate.toFixed(2));
-
-        const computedAmt = isReturn
-          ? Number((-Math.abs(metalVal)).toFixed(2))
-          : Number((metalVal + makingCharge).toFixed(2));
-        let amount =
-          item.manual_amount_override && item.amount !== undefined
-            ? Number(Number(item.amount).toFixed(2))
-            : computedAmt;
-        if (isReturn && amount > 0) {
-          amount = -Math.abs(amount);
-        }
-
-        totalGrossWt += grossWt;
-        totalNetWt += netWt;
-        totalMetalValue += isReturn ? -Math.abs(metalVal) : metalVal;
-        totalMakingCharges += makingCharge;
-        itemsSubtotal += amount;
-
-        return {
-          id: crypto.randomUUID(),
-          sr_no: srNo,
-          item_type: isSilverItem(purity, desc) ? 'silver' : 'gold',
-          name: desc,
-          description: desc,
-          purity,
-          huid: item.huid || null,
-          pcs,
-          gross_wt: Number(grossWt.toFixed(3)),
-          less_wt: Number(lessWt.toFixed(3)),
-          net_wt: Number(netWt.toFixed(3)),
-          rate: Number(rate.toFixed(2)),
-          metal_value: metalVal,
-          making_charge_type: makingType,
-          making_charge_rate: Number(makingRate.toFixed(2)),
-          making_charge: Number(makingCharge.toFixed(2)),
-          amount: Number(amount.toFixed(2)),
-          manual_amount_override: Boolean(item.manual_amount_override),
-        };
-      });
-
-      totalGrossWt = Number(totalGrossWt.toFixed(3));
-      totalNetWt = Number(totalNetWt.toFixed(3));
-      itemsSubtotal = Number(itemsSubtotal.toFixed(2));
+      const { processedItems, totalMetalValue, totalMakingCharges } = processBillLineItems(
+        items,
+        () => crypto.randomUUID()
+      );
 
       const numDiscount = Math.max(0, Number(discount_amount ?? discount ?? 0));
-      const afterDiscount = itemsSubtotal >= 0 ? Math.max(0, itemsSubtotal - numDiscount) : itemsSubtotal - numDiscount;
-      const gstAmount = apply_gst && afterDiscount > 0 ? Number((afterDiscount * 0.03).toFixed(2)) : 0;
-      const rawCurrentBill = afterDiscount + gstAmount;
-
-      const autoRo = computeAutoRoundOff(rawCurrentBill);
-      const roundOff =
-        requestedRoundOff !== undefined && requestedRoundOff !== null && requestedRoundOff !== ''
-          ? Number(Number(requestedRoundOff).toFixed(2))
-          : autoRo.roundOff;
-
-      const currentBillTotal = Number((rawCurrentBill + roundOff).toFixed(2));
       const effectiveOldDues =
         old_dues !== undefined && old_dues !== null
           ? Number(Number(old_dues).toFixed(2))
           : Number(existingReceipt.old_dues ?? 0);
-
-      const combinedTotal = Number((currentBillTotal + effectiveOldDues).toFixed(2));
       const numPaid = Math.max(0, Number(amount_received ?? paid_amount ?? 0));
 
-      const finalDues =
-        manual_dues_override && requestedFinalDues !== undefined && requestedFinalDues !== null
-          ? Number(Number(requestedFinalDues).toFixed(2))
-          : Number(Math.max(0, combinedTotal - numPaid).toFixed(2));
+      const billTotals = calculateBillTotals({
+        items: processedItems,
+        discountAmount: numDiscount,
+        applyGst: Boolean(apply_gst),
+        requestedRoundOff:
+          requestedRoundOff !== undefined && requestedRoundOff !== null && requestedRoundOff !== ''
+            ? Number(requestedRoundOff)
+            : undefined,
+        oldDues: effectiveOldDues,
+        amountReceived: numPaid,
+        manualDuesOverride: Boolean(manual_dues_override),
+        requestedFinalDues:
+          manual_dues_override && requestedFinalDues !== undefined && requestedFinalDues !== null
+            ? Number(requestedFinalDues)
+            : undefined,
+      });
+
+      const {
+        totalGrossWt,
+        totalNetWt,
+        itemsSubtotal,
+        returnValue,
+        afterDiscount,
+        gstAmount,
+        roundOff,
+        currentBillTotal,
+        combinedTotal,
+        finalDues,
+        khataDueBalance,
+        amountInWords,
+      } = billTotals;
 
       const effectiveDate = existingReceipt.issued_date || new Date().toISOString().split('T')[0];
       const newLdt = numPaid > 0 ? effectiveDate : existingReceipt.last_deposit_date;
-      const amountInWords = amountInWordsIndian(currentBillTotal);
 
       let paymentStatus: 'PAID' | 'PARTIAL' | 'DUE' = 'PAID';
       if (finalDues <= 0) paymentStatus = 'PAID';
@@ -316,27 +252,28 @@ export async function PUT(
              items_subtotal = $7,
              metal_value = $8,
              making_charges = $9,
-             discount = $10,
-             discount_amount = $11,
-             round_off = $12,
-             taxable_amount = $13,
-             apply_gst = $14,
-             gst_amount = $15,
-             current_bill_total = $16,
-             grand_total = $17,
-             old_dues = $18,
-             combined_total = $19,
-             paid_amount = $20,
-             amount_received = $21,
-             last_deposit_date = $22,
-             due_balance = $23,
-             final_dues = $24,
-             manual_dues_override = $25,
-             amount_in_words = $26,
-             payment_mode = $27,
-             payment_status = $28,
-             notes = $29
-         WHERE id = $30`,
+             exchange_deduction = $10,
+             discount = $11,
+             discount_amount = $12,
+             round_off = $13,
+             taxable_amount = $14,
+             apply_gst = $15,
+             gst_amount = $16,
+             current_bill_total = $17,
+             grand_total = $18,
+             old_dues = $19,
+             combined_total = $20,
+             paid_amount = $21,
+             amount_received = $22,
+             last_deposit_date = $23,
+             due_balance = $24,
+             final_dues = $25,
+             manual_dues_override = $26,
+             amount_in_words = $27,
+             payment_mode = $28,
+             payment_status = $29,
+             notes = $30
+         WHERE id = $31`,
         [
           effectiveMemoType,
           customer_name.trim(),
@@ -347,6 +284,7 @@ export async function PUT(
           itemsSubtotal,
           Math.round(totalMetalValue),
           Math.round(totalMakingCharges),
+          returnValue,
           numDiscount,
           numDiscount,
           roundOff,
@@ -435,7 +373,7 @@ export async function PUT(
         );
       }
 
-      // Update customer running balance
+      // Update customer running balance (khataDueBalance stays 0 when shop owes Return Payout)
       await tx.query(
         `UPDATE customers
          SET running_due_balance = $1,
@@ -443,7 +381,7 @@ export async function PUT(
              last_deposit_date = COALESCE($3, last_deposit_date),
              updated_at = $4
          WHERE id = $5`,
-        [finalDues, finalDues, newLdt, new Date().toISOString(), existingReceipt.customer_id]
+        [khataDueBalance, khataDueBalance, newLdt, new Date().toISOString(), existingReceipt.customer_id]
       );
 
       // Record updated ledger audit entry

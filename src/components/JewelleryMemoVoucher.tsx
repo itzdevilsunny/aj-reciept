@@ -2,12 +2,15 @@
 
 import React from 'react';
 import {
-  amountInWordsIndian,
   formatDateDDMMYYYY,
   getItemMakingPercent,
-  isReturnItem,
   isSilverItem,
 } from '@/lib/number-to-words';
+import {
+  calculateBillTotals,
+  getLineDisplayAmount,
+  isRowReturnItem,
+} from '@/lib/billing-math';
 
 interface JewelleryMemoVoucherProps {
   id?: string;
@@ -48,41 +51,78 @@ export default function JewelleryMemoVoucher({
   const customerAddress = receipt?.customer_address?.trim() || 'Naubatpur, Patna';
   const customerEmail = receipt?.customer_email?.trim() || '';
 
+  const discountAmount = Number(receipt?.discount_amount ?? receipt?.discount ?? 0);
+  const oldDues = Number(receipt?.old_dues ?? 0);
+  const amountReceived = Number(receipt?.amount_received ?? receipt?.paid_amount ?? 0);
+  const manualOverride = Boolean(receipt?.manual_dues_override);
+
+  const computedTotals = calculateBillTotals({
+    items,
+    discountAmount,
+    applyGst: Boolean(receipt?.apply_gst) || Number(receipt?.gst_amount ?? 0) > 0,
+    requestedRoundOff:
+      receipt?.round_off !== undefined && receipt?.round_off !== null
+        ? Number(receipt.round_off)
+        : undefined,
+    oldDues,
+    amountReceived,
+    manualDuesOverride: manualOverride,
+    requestedFinalDues:
+      receipt?.final_dues !== undefined && receipt?.final_dues !== null
+        ? Number(receipt.final_dues)
+        : receipt?.due_balance !== undefined && receipt?.due_balance !== null
+        ? Number(receipt.due_balance)
+        : undefined,
+  });
+
+  const isReturnOnly =
+    items.length > 0 ? computedTotals.isReturnOnly : Boolean(receipt?.is_return_only);
+  const isNetReturnPayout =
+    items.length > 0 ? computedTotals.isNetReturnPayout : Boolean(receipt?.is_net_return_payout);
+  const hasRemainingCustomerDue =
+    items.length > 0
+      ? computedTotals.hasRemainingCustomerDue
+      : receipt?.has_remaining_customer_due !== undefined
+      ? Boolean(receipt.has_remaining_customer_due)
+      : true;
+
   const totalPcs = items.reduce((s, it) => s + Number(it.pcs ?? 1), 0);
   const totalGrossWt =
     items.length > 0
-      ? items.reduce((s, it) => s + Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)), 0)
+      ? computedTotals.totalGrossWt
       : Math.abs(Number(receipt?.total_gross_wt ?? 0));
   const totalNetWt =
     items.length > 0
-      ? items.reduce((s, it) => s + Math.abs(Number(it.net_wt ?? it.net_weight ?? 0)), 0)
+      ? computedTotals.totalNetWt
       : Math.abs(Number(receipt?.total_net_wt ?? 0));
   const itemsSubtotal =
-    receipt?.items_subtotal !== undefined
-      ? Number(receipt.items_subtotal)
-      : items.reduce((s, it) => s + Number(it.amount ?? it.total_price ?? 0), 0);
-
-  const discountAmount = Number(receipt?.discount_amount ?? receipt?.discount ?? 0);
-  const gstAmount = Number(receipt?.gst_amount ?? 0);
-  const roundOff = Number(receipt?.round_off ?? 0);
-  const currentBillTotal = Number(
-    receipt?.current_bill_total ??
-      receipt?.grand_total ??
-      itemsSubtotal - discountAmount + gstAmount + roundOff
-  );
-
-  const oldDues = Number(receipt?.old_dues ?? 0);
-  const combinedTotal = Number(receipt?.combined_total ?? currentBillTotal + oldDues);
-  const amountReceived = Number(receipt?.amount_received ?? receipt?.paid_amount ?? 0);
-  const finalDues = Number(
-    receipt?.final_dues ?? receipt?.due_balance ?? Math.max(0, combinedTotal - amountReceived)
-  );
+    items.length > 0
+      ? computedTotals.itemsSubtotal
+      : Number(receipt?.items_subtotal ?? 0);
+  const gstAmount =
+    items.length > 0 ? computedTotals.gstAmount : Number(receipt?.gst_amount ?? 0);
+  const roundOff =
+    items.length > 0 ? computedTotals.roundOff : Number(receipt?.round_off ?? 0);
+  const currentBillTotal =
+    items.length > 0
+      ? computedTotals.currentBillTotal
+      : Math.abs(Number(receipt?.current_bill_total ?? receipt?.grand_total ?? 0));
+  const combinedTotal =
+    items.length > 0
+      ? computedTotals.combinedTotal
+      : Math.abs(Number(receipt?.combined_total ?? currentBillTotal + oldDues));
+  const finalDues =
+    items.length > 0
+      ? computedTotals.finalDues
+      : Math.abs(Number(receipt?.final_dues ?? receipt?.due_balance ?? Math.max(0, combinedTotal - amountReceived)));
   const ldtDisplay = receipt?.last_deposit_date
     ? formatDateDDMMYYYY(receipt.last_deposit_date)
     : '-';
   const paymentMode = receipt?.payment_mode || 'CASH';
-  const manualOverride = Boolean(receipt?.manual_dues_override);
-  const amountInWords = receipt?.amount_in_words || amountInWordsIndian(currentBillTotal);
+  const amountInWords =
+    items.length > 0
+      ? computedTotals.amountInWords
+      : String(receipt?.amount_in_words || '').replace(/^Minus\s+/i, '') || 'Rs. Zero Only';
 
   return (
     <div
@@ -226,13 +266,25 @@ export default function JewelleryMemoVoucher({
                   const makingRate = Number(it.making_charge_rate ?? 0);
                   const makingPct = getItemMakingPercent(it);
                   const rawAmount = Number(it.amount ?? it.total_price ?? 0);
-                  const isNegative = rawAmount < 0 || isReturnItem(it.purity, desc);
-                  const amount = isNegative ? -Math.abs(rawAmount) : rawAmount;
+                  const isRetRow = isRowReturnItem(it);
+                  const amount =
+                    items.length > 0
+                      ? getLineDisplayAmount(it, isReturnOnly)
+                      : isReturnOnly
+                      ? Math.abs(rawAmount)
+                      : rawAmount;
+                  const isNegative = isRetRow && !isReturnOnly;
 
                   return (
                     <tr
                       key={it.id || idx}
-                      className={isNegative ? 'bg-red-50/50 text-red-700' : 'text-slate-900'}
+                      className={
+                        isNegative
+                          ? 'bg-red-50/50 text-red-700'
+                          : isRetRow
+                          ? 'bg-amber-50/50 text-amber-900'
+                          : 'text-slate-900'
+                      }
                     >
                       <td className="py-1.5 px-1 text-center border-r border-slate-300 font-mono">
                         {srNo}
@@ -262,7 +314,7 @@ export default function JewelleryMemoVoucher({
                         {rate > 0 ? rate.toLocaleString('en-IN') : '-'}
                       </td>
                       <td className="py-1.5 px-1.5 text-right border-r border-slate-300 font-mono">
-                        {isNegative ? (
+                        {isRetRow ? (
                           '-'
                         ) : silver ? (
                           <>
@@ -323,10 +375,15 @@ export default function JewelleryMemoVoucher({
                 <td className="py-1.5 px-1.5 border-r border-slate-300" />
                 <td className="py-1.5 px-1.5 border-r border-slate-300" />
                 <td className="py-1.5 px-2 text-right font-mono">
-                  {itemsSubtotal.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {isNetReturnPayout && !isReturnOnly
+                    ? `${Math.abs(itemsSubtotal).toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })} (Return)`
+                    : itemsSubtotal.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                 </td>
               </tr>
             </tfoot>
@@ -349,7 +406,11 @@ export default function JewelleryMemoVoucher({
                 </span>
               </div>
               <div className="flex justify-between gap-1">
-                <span className="font-bold text-slate-800">Amount Received :</span>
+                <span className="font-bold text-slate-800">
+                  {isNetReturnPayout && !hasRemainingCustomerDue
+                    ? 'Payout Paid :'
+                    : 'Amount Received :'}
+                </span>
                 <span className="font-mono font-bold text-emerald-800">
                   {amountReceived.toFixed(2)}{' '}
                   <span className="text-[9.5px] font-normal text-slate-600">
@@ -358,21 +419,31 @@ export default function JewelleryMemoVoucher({
                 </span>
               </div>
               <div className="flex justify-between gap-1">
-                <span className="font-bold text-slate-800">Total :</span>
+                <span className="font-bold text-slate-800">
+                  {isNetReturnPayout && !hasRemainingCustomerDue
+                    ? 'Return Value :'
+                    : 'Total :'}
+                </span>
                 <span className="font-mono font-bold text-slate-900">
                   {combinedTotal.toFixed(2)}
                 </span>
               </div>
               <div className="flex justify-between gap-1">
                 <span className="font-bold text-slate-800">
-                  Final Dues :
+                  {isNetReturnPayout && !hasRemainingCustomerDue
+                    ? 'Return Payout :'
+                    : 'Final Dues :'}
                   {manualOverride && (
                     <span className="ml-1 text-[9px] text-amber-700 font-semibold">[M]</span>
                   )}
                 </span>
                 <span
                   className={`font-mono font-extrabold ${
-                    finalDues > 0 ? 'text-red-700' : 'text-emerald-800'
+                    isNetReturnPayout && !hasRemainingCustomerDue
+                      ? 'text-amber-700'
+                      : finalDues > 0
+                      ? 'text-red-700'
+                      : 'text-emerald-800'
                   }`}
                 >
                   {finalDues.toFixed(2)}
@@ -404,7 +475,7 @@ export default function JewelleryMemoVoucher({
               </span>
             </div>
             <div className="flex justify-between border-t border-slate-300 pt-0.5 font-extrabold text-xs text-slate-900">
-              <span>Total</span>
+              <span>{isNetReturnPayout ? 'Return Value' : 'Total'}</span>
               <span className="font-mono text-[#7c5800]">
                 {currentBillTotal.toFixed(2)}
               </span>

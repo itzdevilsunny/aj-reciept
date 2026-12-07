@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
 import { MemoType } from '@/lib/types';
-import { computeAutoRoundOff, getItemMakingPercent, isReturnItem, isSilverItem } from '@/lib/number-to-words';
+import { getItemMakingPercent, isReturnItem, isSilverItem } from '@/lib/number-to-words';
+import { calculateBillTotals, isRowReturnItem, normalizeItemWeights } from '@/lib/billing-math';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { shareBillOnWhatsApp, shareBillViaEmail } from '@/lib/share-bill';
 
@@ -164,28 +165,34 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
     setShowEdit(true);
   };
 
+  const syncEditReturnSigns = (list: any[]) => {
+    const newSubtotal = list.reduce((sum, it) => {
+      if (isRowReturnItem(it)) return sum;
+      return sum + Math.abs(Number(it.amount || 0));
+    }, 0);
+    const returnOnly = newSubtotal === 0;
+    return list.map((it) => {
+      if (!isRowReturnItem(it)) return it;
+      const absAmt = Number(Math.abs(Number(it.amount || 0)).toFixed(2));
+      const signedAmt = returnOnly ? absAmt : absAmt > 0 ? -absAmt : 0;
+      return signedAmt === it.amount ? it : { ...it, amount: signedAmt };
+    });
+  };
+
   const updateEditItem = (idx: number, patch: any) => {
     setEditForm((prev: any) => {
       const updatedItems = prev.items.map((it: any, i: number) => {
         if (i !== idx) return it;
         const next = { ...it, ...patch };
-        next.gross_wt = Number(Math.abs(Number(next.gross_wt || 0)).toFixed(3));
-        next.less_wt = Number(Math.abs(Number(next.less_wt || 0)).toFixed(3));
-        next.net_wt = Number(Math.abs(Number(next.net_wt || 0)).toFixed(3));
+        const syncedWt = normalizeItemWeights(next, {
+          gross: 'gross_wt' in patch,
+          less: 'less_wt' in patch,
+          net: 'net_wt' in patch,
+        });
+        next.gross_wt = syncedWt.gross_wt;
+        next.less_wt = syncedWt.less_wt;
+        next.net_wt = syncedWt.net_wt;
 
-        if ('gross_wt' in patch && 'net_wt' in patch) {
-          next.less_wt =
-            next.gross_wt > 0 && next.net_wt <= next.gross_wt
-              ? Number((next.gross_wt - next.net_wt).toFixed(3))
-              : 0;
-        } else if ('gross_wt' in patch || 'less_wt' in patch) {
-          next.net_wt = Number(Math.max(0, next.gross_wt - next.less_wt).toFixed(3));
-        } else if ('net_wt' in patch) {
-          next.less_wt =
-            next.gross_wt > 0 && next.net_wt <= next.gross_wt
-              ? Number((next.gross_wt - next.net_wt).toFixed(3))
-              : 0;
-        }
         const isReturn = isReturnItem(next.purity, next.description);
         if (
           'gross_wt' in patch ||
@@ -215,18 +222,15 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         if (!next.manual_amount_override && !('amount' in patch)) {
           const val = Number(next.net_wt || 0) * rate;
           next.amount = isReturn
-            ? Number((-Math.abs(val)).toFixed(2))
+            ? Number(Math.abs(val).toFixed(2))
             : Number((val + Number(next.making_charge || 0)).toFixed(2));
         }
-        if (isReturn && Number(next.amount || 0) > 0) {
-          next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
-        }
-        if (isReturn && Number(next.amount || 0) > 0) {
-          next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
+        if (isReturn && 'amount' in patch) {
+          next.amount = Number(Math.abs(Number(next.amount || 0)).toFixed(2));
         }
         return next;
       });
-      return { ...prev, items: updatedItems };
+      return { ...prev, items: syncEditReturnSigns(updatedItems) };
     });
   };
 
@@ -334,18 +338,19 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
   const { receipt, items = [], shop } = data;
   const finalDues = Number(receipt.final_dues ?? receipt.due_balance ?? 0);
 
-  // Live recalculation in Edit Modal
-  let editItemsSubtotal = 0;
-  if (editForm?.items) {
-    editItemsSubtotal = editForm.items.reduce((s: number, it: any) => s + Number(it.amount || 0), 0);
-  }
-  const editAfterDisc = Math.max(0, editItemsSubtotal - Number(editForm?.discount_amount || 0));
-  const editGst = editForm?.apply_gst ? Number((editAfterDisc * 0.03).toFixed(2)) : 0;
-  const editRaw = editAfterDisc + editGst;
-  const editRound = computeAutoRoundOff(editRaw);
-  const editCurrentBill = editRound.roundedTotal;
-  const editCombined = editCurrentBill + Number(editForm?.old_dues || 0);
-  const editAutoFinal = Math.max(0, editCombined - Number(editForm?.amount_received || 0));
+  // Live recalculation in Edit Modal using unified Case A / Case B helper
+  const editTotals = calculateBillTotals({
+    items: editForm?.items || [],
+    discountAmount: Number(editForm?.discount_amount || 0),
+    applyGst: Boolean(editForm?.apply_gst),
+    oldDues: Number(editForm?.old_dues || 0),
+    amountReceived: Number(editForm?.amount_received || 0),
+    manualDuesOverride: Boolean(editForm?.manual_dues_override),
+    requestedFinalDues: Number(editForm?.final_dues || 0),
+  });
+  const editCurrentBill = editTotals.currentBillTotal;
+  const editCombined = editTotals.combinedTotal;
+  const editAutoFinal = editTotals.autoFinalDues;
 
   return (
     <div className="flex flex-col w-full pb-32 print:pb-0 print:p-0">
@@ -574,7 +579,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                             const filtered = editForm.items
                               .filter((_: any, i: number) => i !== idx)
                               .map((row: any, i: number) => ({ ...row, sr_no: i + 1 }));
-                            setEditForm({ ...editForm, items: filtered });
+                            setEditForm({ ...editForm, items: syncEditReturnSigns(filtered) });
                           }}
                           className="text-error text-xs"
                         >
@@ -730,9 +735,27 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
               </div>
 
               <div className="p-3 rounded-xl bg-surface-container flex flex-wrap justify-between items-center text-xs font-semibold">
-                <span>Current Bill: ₹{editCurrentBill.toLocaleString('en-IN')}</span>
-                <span>Combined Total: ₹{editCombined.toLocaleString('en-IN')}</span>
-                <span className="text-error font-bold">Auto Final Dues: ₹{editAutoFinal.toLocaleString('en-IN')}</span>
+                <span>
+                  {editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
+                    ? `Return Value: ₹${editCurrentBill.toLocaleString('en-IN')}`
+                    : `Current Bill: ₹${editCurrentBill.toLocaleString('en-IN')}`}
+                </span>
+                <span>
+                  {editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
+                    ? `Total Payout: ₹${editCombined.toLocaleString('en-IN')}`
+                    : `Combined Total: ₹${editCombined.toLocaleString('en-IN')}`}
+                </span>
+                <span
+                  className={`font-bold ${
+                    editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
+                      ? 'text-amber-700'
+                      : 'text-error'
+                  }`}
+                >
+                  {editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
+                    ? `Return Payout: ₹${editAutoFinal.toLocaleString('en-IN')}`
+                    : `Auto Final Dues: ₹${editAutoFinal.toLocaleString('en-IN')}`}
+                </span>
               </div>
 
               <div className="flex gap-2 pt-2">
