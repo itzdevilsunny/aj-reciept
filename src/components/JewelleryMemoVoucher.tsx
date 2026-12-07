@@ -5,6 +5,7 @@ import {
   amountInWordsIndian,
   formatDateDDMMYYYY,
   getItemMakingPercent,
+  isReturnItem,
   isSilverItem,
 } from '@/lib/number-to-words';
 
@@ -49,13 +50,13 @@ export default function JewelleryMemoVoucher({
 
   const totalPcs = items.reduce((s, it) => s + Number(it.pcs ?? 1), 0);
   const totalGrossWt =
-    receipt?.total_gross_wt !== undefined
-      ? Number(receipt.total_gross_wt)
-      : items.reduce((s, it) => s + Number(it.gross_wt ?? it.gross_weight ?? 0), 0);
+    items.length > 0
+      ? items.reduce((s, it) => s + Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)), 0)
+      : Math.abs(Number(receipt?.total_gross_wt ?? 0));
   const totalNetWt =
-    receipt?.total_net_wt !== undefined
-      ? Number(receipt.total_net_wt)
-      : items.reduce((s, it) => s + Number(it.net_wt ?? it.net_weight ?? 0), 0);
+    items.length > 0
+      ? items.reduce((s, it) => s + Math.abs(Number(it.net_wt ?? it.net_weight ?? 0)), 0)
+      : Math.abs(Number(receipt?.total_net_wt ?? 0));
   const itemsSubtotal =
     receipt?.items_subtotal !== undefined
       ? Number(receipt.items_subtotal)
@@ -216,16 +217,17 @@ export default function JewelleryMemoVoucher({
                   const purity = it.purity ? ` (${it.purity})` : '';
                   const huid = it.huid ? ` • HUID:${it.huid}` : '';
                   const pcs = Number(it.pcs ?? 1);
-                  const grossWt = Number(it.gross_wt ?? it.gross_weight ?? 0);
-                  const lessWt = Number(it.less_wt ?? 0);
-                  const netWt = Number(it.net_wt ?? it.net_weight ?? grossWt - lessWt);
+                  const grossWt = Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0));
+                  const lessWt = Math.abs(Number(it.less_wt ?? 0));
+                  const netWt = Math.abs(Number(it.net_wt ?? it.net_weight ?? Math.max(0, grossWt - lessWt)));
                   const rate = Number(it.rate ?? it.metal_rate ?? 0);
                   const silver = isSilverItem(it.purity, desc) || it.making_charge_type === 'per_gram';
                   const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
                   const makingRate = Number(it.making_charge_rate ?? 0);
                   const makingPct = getItemMakingPercent(it);
-                  const amount = Number(it.amount ?? it.total_price ?? 0);
-                  const isNegative = grossWt < 0 || netWt < 0 || amount < 0;
+                  const rawAmount = Number(it.amount ?? it.total_price ?? 0);
+                  const isNegative = rawAmount < 0 || isReturnItem(it.purity, desc);
+                  const amount = isNegative ? -Math.abs(rawAmount) : rawAmount;
 
                   return (
                     <tr

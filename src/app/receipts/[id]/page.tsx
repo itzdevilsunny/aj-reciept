@@ -135,9 +135,9 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
           purity: it.purity || '22K (916)',
           huid: it.huid || '',
           pcs: Number(it.pcs ?? 1),
-          gross_wt: Number(it.gross_wt ?? it.gross_weight ?? 0),
-          less_wt: Number(it.less_wt ?? 0),
-          net_wt: Number(it.net_wt ?? it.net_weight ?? 0),
+          gross_wt: Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)),
+          less_wt: Math.abs(Number(it.less_wt ?? 0)),
+          net_wt: Math.abs(Number(it.net_wt ?? it.net_weight ?? 0)),
           rate: Number(it.rate ?? it.metal_rate ?? 0),
           making_charge_type: silver ? 'per_gram' : 'percent',
           making_charge_rate: silver
@@ -169,38 +169,24 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
       const updatedItems = prev.items.map((it: any, i: number) => {
         if (i !== idx) return it;
         const next = { ...it, ...patch };
-        if ('gross_wt' in patch || 'less_wt' in patch) {
-          const g = Number(next.gross_wt || 0);
-          const l = Number(next.less_wt || 0);
-          next.net_wt =
-            g < 0
-              ? Number((-(Math.max(0, Math.abs(g) - l))).toFixed(3))
-              : Number((g - l).toFixed(3));
+        next.gross_wt = Number(Math.abs(Number(next.gross_wt || 0)).toFixed(3));
+        next.less_wt = Number(Math.abs(Number(next.less_wt || 0)).toFixed(3));
+        next.net_wt = Number(Math.abs(Number(next.net_wt || 0)).toFixed(3));
+
+        if ('gross_wt' in patch && 'net_wt' in patch) {
+          next.less_wt =
+            next.gross_wt > 0 && next.net_wt <= next.gross_wt
+              ? Number((next.gross_wt - next.net_wt).toFixed(3))
+              : 0;
+        } else if ('gross_wt' in patch || 'less_wt' in patch) {
+          next.net_wt = Number(Math.max(0, next.gross_wt - next.less_wt).toFixed(3));
         } else if ('net_wt' in patch) {
-          const g = Number(next.gross_wt || 0);
-          const n = Number(next.net_wt || 0);
-          if (Math.abs(g) > 0 && Math.abs(n) <= Math.abs(g) && (g >= 0 ? n >= 0 : n <= 0)) {
-            next.less_wt = Number((Math.abs(g) - Math.abs(n)).toFixed(3));
-          } else {
-            next.less_wt = 0;
-          }
+          next.less_wt =
+            next.gross_wt > 0 && next.net_wt <= next.gross_wt
+              ? Number((next.gross_wt - next.net_wt).toFixed(3))
+              : 0;
         }
         const isReturn = isReturnItem(next.purity, next.description);
-        if (isReturn) {
-          if (Number(next.gross_wt || 0) > 0) {
-            next.gross_wt = Number((-Math.abs(Number(next.gross_wt))).toFixed(3));
-          }
-          if (Number(next.net_wt || 0) > 0) {
-            next.net_wt = Number((-Math.abs(Number(next.net_wt))).toFixed(3));
-          }
-        } else if ('purity' in patch) {
-          if (Number(next.gross_wt || 0) < 0) {
-            next.gross_wt = Number(Math.abs(Number(next.gross_wt)).toFixed(3));
-          }
-          if (Number(next.net_wt || 0) < 0) {
-            next.net_wt = Number(Math.abs(Number(next.net_wt)).toFixed(3));
-          }
-        }
         if (
           'gross_wt' in patch ||
           'less_wt' in patch ||
@@ -228,11 +214,12 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         }
         if (!next.manual_amount_override && !('amount' in patch)) {
           const val = Number(next.net_wt || 0) * rate;
-          const mk =
-            Number(next.net_wt || 0) < 0
-              ? -Math.abs(Number(next.making_charge || 0))
-              : Number(next.making_charge || 0);
-          next.amount = Number((val + mk).toFixed(2));
+          next.amount = isReturn
+            ? Number((-Math.abs(val)).toFixed(2))
+            : Number((val + Number(next.making_charge || 0)).toFixed(2));
+        }
+        if (isReturn && Number(next.amount || 0) > 0) {
+          next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
         }
         if (isReturn && Number(next.amount || 0) > 0) {
           next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));

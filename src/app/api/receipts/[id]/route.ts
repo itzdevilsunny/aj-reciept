@@ -198,24 +198,15 @@ export async function PUT(
         const purity = item.purity || '22K (916)';
         const pcs = Math.max(0, Math.round(Number(item.pcs ?? 1)));
         const isReturn = isReturnItem(purity, desc);
-        let grossWt = Number(item.gross_wt ?? item.gross_weight ?? 0);
-        const lessWt = Number(item.less_wt ?? 0);
-        if (isReturn && grossWt > 0) {
-          grossWt = -grossWt;
-        }
-        const computedNet =
-          grossWt < 0
-            ? Number((-(Math.max(0, Math.abs(grossWt) - lessWt))).toFixed(3))
-            : Number((grossWt - lessWt).toFixed(3));
-        let netWt =
+        const grossWt = Number(Math.abs(Number(item.gross_wt ?? item.gross_weight ?? 0)).toFixed(3));
+        const lessWt = Number(Math.abs(Number(item.less_wt ?? 0)).toFixed(3));
+        const computedNet = Number(Math.max(0, grossWt - lessWt).toFixed(3));
+        const netWt =
           item.net_wt !== undefined && item.net_wt !== null
-            ? Number(item.net_wt)
+            ? Number(Math.abs(Number(item.net_wt)).toFixed(3))
             : item.net_weight !== undefined && item.net_weight !== null
-            ? Number(item.net_weight)
+            ? Number(Math.abs(Number(item.net_weight)).toFixed(3))
             : computedNet;
-        if (isReturn && netWt > 0) {
-          netWt = -netWt;
-        }
         const rate = Number(item.rate ?? item.metal_rate ?? 0);
         const makingType = isReturn
           ? 'percent'
@@ -234,18 +225,20 @@ export async function PUT(
             ? Number(item.making_charge)
             : Number(makingRate.toFixed(2));
 
-        const computedAmt = Number((metalVal + (netWt < 0 ? -Math.abs(makingCharge) : makingCharge)).toFixed(2));
+        const computedAmt = isReturn
+          ? Number((-Math.abs(metalVal)).toFixed(2))
+          : Number((metalVal + makingCharge).toFixed(2));
         let amount =
           item.manual_amount_override && item.amount !== undefined
             ? Number(Number(item.amount).toFixed(2))
             : computedAmt;
         if (isReturn && amount > 0) {
-          amount = -amount;
+          amount = -Math.abs(amount);
         }
 
         totalGrossWt += grossWt;
         totalNetWt += netWt;
-        totalMetalValue += metalVal;
+        totalMetalValue += isReturn ? -Math.abs(metalVal) : metalVal;
         totalMakingCharges += makingCharge;
         itemsSubtotal += amount;
 

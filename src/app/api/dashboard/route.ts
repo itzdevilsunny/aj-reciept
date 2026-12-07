@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { initializeDatabase } from '@/lib/init-db';
 import { getAdminSession } from '@/lib/auth';
-import { isSilverItem } from '@/lib/number-to-words';
+import { isReturnItem, isSilverItem } from '@/lib/number-to-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,13 +57,14 @@ export async function GET(request: Request) {
   const totalSales = Number(salesRes.rows[0]?.total_sales || 0);
   const billsCount = Number(salesRes.rows[0]?.bills_count || 0);
 
-  // 2. Metal Weight Breakdown (Gold vs Silver grams sold in period)
+  // 2. Metal Weight Breakdown (Gold vs Silver grams sold in period; exclude service & returns)
   const itemsRes = await query(
     `SELECT
        ri.item_type,
        ri.purity,
        COALESCE(ri.description, ri.name) as desc_name,
-       COALESCE(ri.net_wt, ri.net_weight, 0) as wt
+       COALESCE(ri.net_wt, ri.net_weight, 0) as wt,
+       COALESCE(ri.amount, ri.total_price, 0) as amt
      FROM receipt_items ri
      INNER JOIN receipts r ON r.id = ri.receipt_id
      WHERE ${dateFilterSql.replace(/issued_date/g, 'r.issued_date').replace(/created_at/g, 'r.created_at')}`,
@@ -73,9 +74,12 @@ export async function GET(request: Request) {
   let goldSoldGrams = 0;
   let silverSoldGrams = 0;
   for (const row of itemsRes.rows) {
-    const wt = Number(row.wt || 0);
+    const wt = Math.abs(Number(row.wt || 0));
+    const amt = Number(row.amt || 0);
     const purity = String(row.purity || '');
-    if (purity.toLowerCase().includes('service')) continue;
+    if (purity.toLowerCase().includes('service') || amt < 0 || isReturnItem(purity, row.desc_name)) {
+      continue;
+    }
     if (isSilverItem(purity, row.desc_name)) {
       silverSoldGrams += wt;
     } else {

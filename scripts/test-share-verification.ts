@@ -108,9 +108,9 @@ const sampleItems = [
     description: 'Old Gold Return',
     purity: 'Old Metal',
     pcs: 1,
-    gross_wt: -2.5,
+    gross_wt: 2.5,
     less_wt: 0.5,
-    net_wt: -2.0,
+    net_wt: 2.0,
     rate: 7200,
     making_charge_type: 'flat',
     making_charge: 0,
@@ -134,6 +134,8 @@ assert(text.includes('Making: 10% | Amount: Rs 38,226.76'), 'Gold shows Making %
 assert(text.includes('3. *Silver Payal (925 Silver)'), 'Contains 3rd product (Silver)');
 assert(text.includes('Making: Rs 300 (Rs 15/g) | Amount: Rs 2,100'), 'Silver shows per-gram making charge');
 assert(text.includes('4. *Old Gold Return'), 'Contains 4th product');
+assert(text.includes('Gross: 2.500g | Less: 0.500g | Net: 2.000g @ Rs 7,200/g'), 'Return row keeps positive weights');
+assert(text.includes('Making: - | Amount: -Rs 14,400'), 'Return row shows negative Amount only');
 assert(text.includes('Old Dues: Rs 5,000'), 'Contains Old Dues');
 assert(text.includes('*Total (Bill + Old Dues): Rs 97,458*'), 'Contains Combined Total');
 assert(text.includes('*Amount Received (CASH): Rs 50,000* (LDT: 01/12/2026)'), 'Contains Amount Received & LDT');

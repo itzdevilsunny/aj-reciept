@@ -1,5 +1,5 @@
 import { generatePdfFile, generatePdfBase64, exportElementToPdf } from './pdf-export';
-import { formatDateDDMMYYYY, getItemMakingPercent, isSilverItem } from './number-to-words';
+import { formatDateDDMMYYYY, getItemMakingPercent, isReturnItem, isSilverItem } from './number-to-words';
 
 /**
  * Structured bill sharing utility for WhatsApp & Email (Resend + mailto fallback)
@@ -76,21 +76,27 @@ export function formatBillShareText(
         const purityStr = it.purity ? ` (${it.purity})` : '';
         const huidStr = it.huid ? ` [HUID: ${it.huid}]` : '';
         const pcs = Number(it.pcs ?? 1);
-        const gross = Number(it.gross_wt ?? it.gross_weight ?? 0).toFixed(3);
-        const less = Number(it.less_wt ?? 0);
+        const gross = Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)).toFixed(3);
+        const less = Math.abs(Number(it.less_wt ?? 0));
         const lessStr = less > 0 ? ` | Less: ${less.toFixed(3)}g` : '';
-        const net = Number(it.net_wt ?? it.net_weight ?? 0).toFixed(3);
+        const net = Math.abs(Number(it.net_wt ?? it.net_weight ?? 0)).toFixed(3);
         const rate = Number(it.rate ?? it.metal_rate ?? 0).toLocaleString('en-IN');
         const silver = isSilverItem(it.purity, desc) || it.making_charge_type === 'per_gram';
         const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
         const makingRate = Number(it.making_charge_rate ?? 0);
-        const makingStr = silver
+        const rawAmt = Number(it.amount ?? it.total_price ?? 0);
+        const isRet = rawAmt < 0 || isReturnItem(it.purity, desc);
+        const makingStr = isRet
+          ? '-'
+          : silver
           ? makingRate > 0
             ? `Rs ${makingAmt.toLocaleString('en-IN')} (Rs ${makingRate}/g)`
             : `Rs ${makingAmt.toLocaleString('en-IN')}`
           : `${getItemMakingPercent(it)}%`;
-        const amt = Number(it.amount ?? it.total_price ?? 0).toLocaleString('en-IN');
-        return `${idx + 1}. *${desc}${purityStr}*${huidStr}\n   Pcs: ${pcs} | Gross: ${gross}g${lessStr} | Net: ${net}g @ Rs ${rate}/g\n   Making: ${makingStr} | Amount: Rs ${amt}`;
+        const amtStr = isRet
+          ? `-Rs ${Math.abs(rawAmt).toLocaleString('en-IN')}`
+          : `Rs ${rawAmt.toLocaleString('en-IN')}`;
+        return `${idx + 1}. *${desc}${purityStr}*${huidStr}\n   Pcs: ${pcs} | Gross: ${gross}g${lessStr} | Net: ${net}g @ Rs ${rate}/g\n   Making: ${makingStr} | Amount: ${amtStr}`;
       })
       .join('\n\n');
   } else if (receipt.first_item_name) {
@@ -100,8 +106,20 @@ export function formatBillShareText(
     itemsFormatted = '*Jewellery Ornament Items*';
   }
 
-  const totalGrossWt = Number(receipt.total_gross_wt ?? 0);
-  const totalNetWt = Number(receipt.total_net_wt ?? 0);
+  const totalGrossWt =
+    effectiveItems.length > 0
+      ? effectiveItems.reduce(
+          (s: number, it: any) => s + Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)),
+          0
+        )
+      : Math.abs(Number(receipt.total_gross_wt ?? 0));
+  const totalNetWt =
+    effectiveItems.length > 0
+      ? effectiveItems.reduce(
+          (s: number, it: any) => s + Math.abs(Number(it.net_wt ?? it.net_weight ?? 0)),
+          0
+        )
+      : Math.abs(Number(receipt.total_net_wt ?? 0));
   const weightsLine =
     totalGrossWt !== 0 || totalNetWt !== 0
       ? `\n- Total Wt: Gross ${totalGrossWt.toFixed(3)}g | Net ${totalNetWt.toFixed(3)}g`

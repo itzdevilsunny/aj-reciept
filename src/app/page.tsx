@@ -309,41 +309,27 @@ export default function CashMemoBuilderPage() {
           }
         }
 
-        // Auto-sync net_wt when gross_wt or less_wt changes; if net_wt edited directly, sync less_wt when valid
-        if ('gross_wt' in patch || 'less_wt' in patch) {
-          const g = Number(next.gross_wt || 0);
-          const l = Number(next.less_wt || 0);
-          next.net_wt =
-            g < 0
-              ? Number((-(Math.max(0, Math.abs(g) - l))).toFixed(3))
-              : Number((g - l).toFixed(3));
+        // Keep all weights non-negative; sync net_wt <-> less_wt cleanly
+        next.gross_wt = Number(Math.abs(Number(next.gross_wt || 0)).toFixed(3));
+        next.less_wt = Number(Math.abs(Number(next.less_wt || 0)).toFixed(3));
+        next.net_wt = Number(Math.abs(Number(next.net_wt || 0)).toFixed(3));
+
+        if ('gross_wt' in patch && 'net_wt' in patch) {
+          next.less_wt =
+            next.gross_wt > 0 && next.net_wt <= next.gross_wt
+              ? Number((next.gross_wt - next.net_wt).toFixed(3))
+              : 0;
+        } else if ('gross_wt' in patch || 'less_wt' in patch) {
+          next.net_wt = Number(Math.max(0, next.gross_wt - next.less_wt).toFixed(3));
         } else if ('net_wt' in patch) {
-          const g = Number(next.gross_wt || 0);
-          const n = Number(next.net_wt || 0);
-          if (Math.abs(g) > 0 && Math.abs(n) <= Math.abs(g) && (g >= 0 ? n >= 0 : n <= 0)) {
-            next.less_wt = Number((Math.abs(g) - Math.abs(n)).toFixed(3));
-          } else {
-            next.less_wt = 0;
-          }
+          next.less_wt =
+            next.gross_wt > 0 && next.net_wt <= next.gross_wt
+              ? Number((next.gross_wt - next.net_wt).toFixed(3))
+              : 0;
         }
 
-        // Enforce negative weights & subtraction automatically on Old Gold / Return items
+        // Old Gold / Return items keep positive physical weights and subtract ONLY Amount from Total
         const isReturn = isReturnItem(next.purity, next.description);
-        if (isReturn) {
-          if (Number(next.gross_wt || 0) > 0) {
-            next.gross_wt = Number((-Math.abs(Number(next.gross_wt))).toFixed(3));
-          }
-          if (Number(next.net_wt || 0) > 0) {
-            next.net_wt = Number((-Math.abs(Number(next.net_wt))).toFixed(3));
-          }
-        } else if ('purity' in patch) {
-          if (Number(next.gross_wt || 0) < 0) {
-            next.gross_wt = Number(Math.abs(Number(next.gross_wt)).toFixed(3));
-          }
-          if (Number(next.net_wt || 0) < 0) {
-            next.net_wt = Number(Math.abs(Number(next.net_wt)).toFixed(3));
-          }
-        }
 
         // Re-enable auto-calculation if user edits any underlying math field
         if (
@@ -375,13 +361,13 @@ export default function CashMemoBuilderPage() {
             : Number((absNet * rate * (mRate / 100)).toFixed(2));
         }
 
-        // Auto-update line total Amount unless manually overridden (always negative for return rows)
+        // Auto-update line total Amount unless manually overridden (negative for return rows)
         const rate = Number(next.rate || 0);
         if (!next.manual_amount_override && !('amount' in patch)) {
           const netVal = Number(next.net_wt || 0) * rate;
-          const signMaking =
-            Number(next.net_wt || 0) < 0 ? -Math.abs(Number(next.making_charge || 0)) : Number(next.making_charge || 0);
-          next.amount = Number((netVal + signMaking).toFixed(2));
+          next.amount = isReturn
+            ? Number((-Math.abs(netVal)).toFixed(2))
+            : Number((netVal + Number(next.making_charge || 0)).toFixed(2));
         }
         if (isReturn && Number(next.amount || 0) > 0) {
           next.amount = Number((-Math.abs(Number(next.amount))).toFixed(2));
@@ -392,7 +378,7 @@ export default function CashMemoBuilderPage() {
     );
   };
 
-  // Apply Old Gold Touch % helper on a row -> converts Gross Wt * (Touch% / 100) into negative Net Wt credit
+  // Apply Old Gold Touch % helper on a row -> converts Gross Wt * (Touch% / 100) into pure Net Wt & subtracts Amount
   const applyOldGoldTouch = (idx: number, touchPct: number) => {
     const it = items[idx];
     const absGross = Math.abs(Number(it.gross_wt || it.net_wt || 0));
@@ -400,10 +386,12 @@ export default function CashMemoBuilderPage() {
       alert('कृपया पहले Gross Wt दर्ज करें (Enter Gross Weight first)');
       return;
     }
-    const pureNet = Number((-(absGross * (touchPct / 100))).toFixed(3));
+    const pureNet = Number((absGross * (touchPct / 100)).toFixed(3));
+    const lessWt = Number(Math.max(0, absGross - pureNet).toFixed(3));
     const gold24 = getRateForPurity('24K (999)') || it.rate;
     updateItem(idx, {
-      gross_wt: -absGross,
+      gross_wt: absGross,
+      less_wt: lessWt,
       net_wt: pureNet,
       rate: gold24,
       making_charge_type: 'flat',
@@ -411,7 +399,7 @@ export default function CashMemoBuilderPage() {
       making_charge: 0,
       touch_percent: touchPct,
       manual_amount_override: false,
-      amount: Number((pureNet * gold24).toFixed(2)),
+      amount: Number((-Math.abs(pureNet * gold24)).toFixed(2)),
     });
   };
 
@@ -1320,6 +1308,7 @@ export default function CashMemoBuilderPage() {
                       <input
                         type="number"
                         step="0.001"
+                        min={0}
                         value={item.gross_wt === 0 ? '' : item.gross_wt}
                         onFocus={(e) => e.target.select()}
                         onChange={(e) =>
@@ -1341,6 +1330,7 @@ export default function CashMemoBuilderPage() {
                       <input
                         type="number"
                         step="0.001"
+                        min={0}
                         value={item.net_wt === 0 ? '' : item.net_wt}
                         onFocus={(e) => e.target.select()}
                         onChange={(e) =>
@@ -1426,12 +1416,15 @@ export default function CashMemoBuilderPage() {
                     </div>
                   </div>
 
-                  {/* Live Math Transparency Strip (Silver = ₹/g per gram; Gold = % Making without making ₹ shown) */}
+                  {/* Live Math Transparency Strip (Return = Minus Amount; Silver = ₹/g; Gold = % Making) */}
                   {(item.net_wt !== 0 || item.amount !== 0) && (
                     <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-surface-container">
                       <span className="font-mono">
-                        {item.net_wt.toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')}
-                        {isSilverItem(item.purity, item.description)
+                        {isRowReturn || item.amount < 0 ? '(-) ' : ''}
+                        {Math.abs(item.net_wt).toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')}
+                        {isRowReturn
+                          ? ''
+                          : isSilverItem(item.purity, item.description)
                           ? Number(item.making_charge || 0) > 0
                             ? ` + Making ₹${Math.round(item.making_charge).toLocaleString('en-IN')} (₹${item.making_charge_rate}/g)`
                             : ''
@@ -1439,8 +1432,12 @@ export default function CashMemoBuilderPage() {
                           ? ` (+${item.making_charge_rate}% Making)`
                           : ''}
                       </span>
-                      <span className="font-mono font-bold text-secondary">
-                        = ₹{item.amount.toLocaleString('en-IN')}
+                      <span
+                        className={`font-mono font-bold ${
+                          isRowReturn || item.amount < 0 ? 'text-error' : 'text-secondary'
+                        }`}
+                      >
+                        = {item.amount < 0 ? `-₹${Math.abs(item.amount).toLocaleString('en-IN')}` : `₹${item.amount.toLocaleString('en-IN')}`}
                       </span>
                     </div>
                   )}
@@ -1454,6 +1451,7 @@ export default function CashMemoBuilderPage() {
                           <input
                             type="number"
                             step="0.001"
+                            min={0}
                             value={item.less_wt === 0 ? '' : item.less_wt}
                             onFocus={(e) => e.target.select()}
                             onChange={(e) =>
