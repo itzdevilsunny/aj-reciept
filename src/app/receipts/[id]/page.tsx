@@ -40,14 +40,14 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
       if (savedSize === 'A4' || savedSize === 'A5' || savedSize === '80mm') {
         setPrintSize(savedSize);
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const handleSelectPrintSize = (sz: 'A4' | 'A5' | '80mm') => {
     setPrintSize(sz);
     try {
       localStorage.setItem('aj_print_size', sz);
-    } catch {}
+    } catch { }
   };
 
   const showToast = (msg: string) => {
@@ -145,8 +145,8 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
             ? it.making_charge_type === 'per_gram'
               ? Number(it.making_charge_rate ?? 0)
               : absNet > 0
-              ? Number((mkAmt / absNet).toFixed(2))
-              : 0
+                ? Number((mkAmt / absNet).toFixed(2))
+                : 0
             : getItemMakingPercent(it),
           making_charge: mkAmt,
           amount: Number(it.amount ?? it.total_price ?? 0),
@@ -380,11 +380,10 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                 key={sz}
                 type="button"
                 onClick={() => handleSelectPrintSize(sz)}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  printSize === sz
+                className={`px-2 py-0.5 rounded text-[10px] font-bold ${printSize === sz
                     ? 'bg-secondary text-on-secondary shadow-sm'
                     : 'text-on-surface-variant'
-                }`}
+                  }`}
               >
                 {sz}
               </button>
@@ -604,8 +603,8 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                         <option value="24K (999)">24K (999)</option>
                         <option value="18K (750)">18K (750)</option>
                         <option value="14K (585)">14K (585)</option>
-                        <option value="999 Fine">999 Fine</option>
                         <option value="Silver">Silver</option>
+                        <option value="Fine Silver">Fine Silver</option>
                         <option value="Old Metal">Old Metal</option>
                         <option value="Service">Repair / Service</option>
                       </select>
@@ -746,11 +745,10 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                     : `Combined Total: ₹${editCombined.toLocaleString('en-IN')}`}
                 </span>
                 <span
-                  className={`font-bold ${
-                    editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
+                  className={`font-bold ${editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
                       ? 'text-amber-700'
                       : 'text-error'
-                  }`}
+                    }`}
                 >
                   {editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
                     ? `Return Payout: ₹${editAutoFinal.toLocaleString('en-IN')}`
@@ -881,11 +879,10 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                     key={m}
                     type="button"
                     onClick={() => setSettleMode(m)}
-                    className={`py-1.5 rounded-lg text-xs font-semibold border ${
-                      settleMode === m
+                    className={`py-1.5 rounded-lg text-xs font-semibold border ${settleMode === m
                         ? 'bg-secondary text-on-secondary border-secondary'
                         : 'bg-surface-container-low text-on-surface border-outline-variant'
-                    }`}
+                      }`}
                   >
                     {m}
                   </button>

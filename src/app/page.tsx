@@ -53,7 +53,7 @@ const QUICK_ITEM_PRESETS: Array<{
   { label: 'Bangles (कंगन)', description: 'Gold Bangles', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
   { label: 'Payal (पायल)', description: 'Silver Payal', purity: 'Silver', metal: 'silver', defaultMakingType: 'per_gram' },
   { label: 'Bichiya (बिछिया)', description: 'Silver Bichiya', purity: 'Silver', metal: 'silver', defaultMakingType: 'per_gram' },
-  { label: 'Coin (सिक्का)', description: 'Silver Coin', purity: '999 Fine', metal: 'silver', defaultMakingType: 'per_gram' },
+  { label: 'Coin (सिक्का)', description: 'Silver Coin', purity: 'Fine Silver', metal: 'silver', defaultMakingType: 'per_gram' },
   { label: 'Repair (मरम्मत)', description: 'Jewellery Repair', purity: 'Service', metal: '22k', defaultMakingType: 'percent' },
   { label: 'Old Gold Return (-)', description: 'Old Gold Return', purity: 'Old Metal', metal: 'old', defaultMakingType: 'percent' },
 ];
@@ -143,14 +143,14 @@ export default function CashMemoBuilderPage() {
       if (savedSize === 'A4' || savedSize === 'A5' || savedSize === '80mm') {
         setPrintSize(savedSize);
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const handleSelectPrintSize = (sz: 'A4' | 'A5' | '80mm') => {
     setPrintSize(sz);
     try {
       localStorage.setItem('aj_print_size', sz);
-    } catch {}
+    } catch { }
   };
 
   const getRateForPurity = useCallback(
@@ -196,14 +196,14 @@ export default function CashMemoBuilderPage() {
               const newRate = p.includes('24k')
                 ? g24
                 : p.includes('18k') || p.includes('750')
-                ? g18
-                : p.includes('14k') || p.includes('585')
-                ? g14
-                : p.includes('silver') || p.includes('925') || p.includes('999 fine')
-                ? s1g
-                : p.includes('service')
-                ? 0
-                : g22;
+                  ? g18
+                  : p.includes('14k') || p.includes('585')
+                    ? g14
+                    : p.includes('silver') || p.includes('925') || p.includes('999 fine')
+                      ? s1g
+                      : p.includes('service')
+                        ? 0
+                        : g22;
               return { ...it, rate: newRate };
             }
             return it;
@@ -253,7 +253,7 @@ export default function CashMemoBuilderPage() {
         .then((rows) => {
           if (Array.isArray(rows)) setCustomerResults(rows);
         })
-        .catch(() => {});
+        .catch(() => { });
     }, 150);
     return () => clearTimeout(handle);
   }, [customerSearch]);
@@ -420,18 +420,18 @@ export default function CashMemoBuilderPage() {
       preset.metal === 'old'
         ? getRateForPurity('24K (999)')
         : preset.metal === 'silver'
-        ? getRateForPurity(preset.purity)
-        : asReturn
-        ? getRateForPurity('24K (999)')
-        : preset.metal === '24k'
-        ? getRateForPurity('24K (999)')
-        : preset.metal === '18k'
-        ? getRateForPurity('18K (750)')
-        : preset.metal === '14k'
-        ? getRateForPurity('14K (585)')
-        : preset.purity === 'Service'
-        ? 0
-        : getRateForPurity('22K (916)');
+          ? getRateForPurity(preset.purity)
+          : asReturn
+            ? getRateForPurity('24K (999)')
+            : preset.metal === '24k'
+              ? getRateForPurity('24K (999)')
+              : preset.metal === '18k'
+                ? getRateForPurity('18K (750)')
+                : preset.metal === '14k'
+                  ? getRateForPurity('14K (585)')
+                  : preset.purity === 'Service'
+                    ? 0
+                    : getRateForPurity('22K (916)');
 
     const desc =
       asReturn && preset.metal !== 'old'
@@ -545,7 +545,7 @@ export default function CashMemoBuilderPage() {
       .then((d) => {
         if (d?.nextNumber) setBillNumber(String(d.nextNumber));
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   // Live Aggregate Calculations (Case A: subtract returns from new items; Case B: positive Return-Only)
@@ -975,9 +975,8 @@ export default function CashMemoBuilderPage() {
                       </div>
                       <div className="text-right">
                         <span
-                          className={`font-mono font-bold ${
-                            Number(c.running_due_balance || 0) > 0 ? 'text-error' : 'text-emerald-700'
-                          }`}
+                          className={`font-mono font-bold ${Number(c.running_due_balance || 0) > 0 ? 'text-error' : 'text-emerald-700'
+                            }`}
                         >
                           Due: ₹{Number(c.running_due_balance || 0).toLocaleString('en-IN')}
                         </span>
@@ -1087,11 +1086,10 @@ export default function CashMemoBuilderPage() {
                 <button
                   type="button"
                   onClick={() => setShowBudgetCalc(!showBudgetCalc)}
-                  className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition-all ${
-                    showBudgetCalc
-                      ? 'bg-secondary text-on-secondary'
-                      : 'bg-secondary-container/40 text-on-secondary-fixed-variant hover:bg-secondary-container/70'
-                  }`}
+                  className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition-all ${showBudgetCalc
+                    ? 'bg-secondary text-on-secondary'
+                    : 'bg-secondary-container/40 text-on-secondary-fixed-variant hover:bg-secondary-container/70'
+                    }`}
                 >
                   <span className="material-symbols-outlined text-[14px]">calculate</span>
                   <span>बजट → वज़न</span>
@@ -1117,11 +1115,10 @@ export default function CashMemoBuilderPage() {
                 <button
                   type="button"
                   onClick={() => setReturnPresetMode(!returnPresetMode)}
-                  className={`px-2 py-0.5 rounded-full font-bold border transition-all ${
-                    returnPresetMode
-                      ? 'bg-error text-on-error border-error shadow-sm'
-                      : 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
-                  }`}
+                  className={`px-2 py-0.5 rounded-full font-bold border transition-all ${returnPresetMode
+                    ? 'bg-error text-on-error border-error shadow-sm'
+                    : 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
+                    }`}
                 >
                   {returnPresetMode ? '✓ Old Return (-) Mode ON' : '⇄ Old Return (-) Mode'}
                 </button>
@@ -1132,13 +1129,12 @@ export default function CashMemoBuilderPage() {
                     key={preset.label}
                     type="button"
                     onClick={() => applyPresetChip(preset)}
-                    className={`px-2 py-1 rounded-full text-[11px] font-semibold border transition-all ${
-                      preset.metal === 'old' || returnPresetMode
-                        ? 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
-                        : preset.metal === 'silver'
+                    className={`px-2 py-1 rounded-full text-[11px] font-semibold border transition-all ${preset.metal === 'old' || returnPresetMode
+                      ? 'bg-error-container/15 text-error border-error/30 hover:bg-error-container/30'
+                      : preset.metal === 'silver'
                         ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
                         : 'bg-amber-50 text-[#7c5800] border-amber-300 hover:bg-amber-100'
-                    }`}
+                      }`}
                   >
                     {returnPresetMode && preset.metal !== 'old' ? `− Old ${preset.label}` : `+ ${preset.label}`}
                   </button>
@@ -1214,351 +1210,347 @@ export default function CashMemoBuilderPage() {
               {items.map((item, idx) => {
                 const isRowReturn = isReturnItem(item.purity, item.description);
                 return (
-                <div
-                  key={item.id}
-                  className={`p-2.5 rounded-xl border space-y-2 ${
-                    isRowReturn
+                  <div
+                    key={item.id}
+                    className={`p-2.5 rounded-xl border space-y-2 ${isRowReturn
                       ? 'bg-error-container/10 border-error/40'
                       : 'bg-surface-container-low border-surface-container'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-xs font-bold ${isRowReturn ? 'text-error' : 'text-secondary'}`}>
-                        #{item.sr_no}
-                      </span>
-                      {isRowReturn && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
-                            isReturnOnly
+                      }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-xs font-bold ${isRowReturn ? 'text-error' : 'text-secondary'}`}>
+                          #{item.sr_no}
+                        </span>
+                        {isRowReturn && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${isReturnOnly
                               ? 'bg-amber-600 text-white'
                               : 'bg-error text-on-error'
-                          }`}
-                        >
-                          {isReturnOnly ? 'RETURN VALUE (वापसी राशि)' : 'RETURN (−) कुल से घटेगा'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => updateItem(idx, { show_advanced: !item.show_advanced })}
-                        className="text-[10px] font-semibold text-secondary hover:underline"
-                      >
-                        {item.show_advanced ? 'कम विकल्प' : 'Touch% / Less Wt / HUID'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeItem(idx)}
-                        className="text-error hover:bg-error-container/20 p-0.5 rounded"
-                        title="Remove"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">delete</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Description, Purity, Pcs */}
-                  <div className="grid grid-cols-12 gap-1.5">
-                    <div className="col-span-6">
-                      <label className="block text-[10px] text-outline mb-0.5">Description *</label>
-                      <input
-                        type="text"
-                        value={item.description}
-                        onChange={(e) => updateItem(idx, { description: e.target.value })}
-                        placeholder="जैसे Gold Ring / Payal"
-                        className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs font-medium text-on-surface"
-                      />
-                    </div>
-                    <div className="col-span-4">
-                      <label className="block text-[10px] text-outline mb-0.5">Purity (Auto Rate)</label>
-                      <select
-                        value={item.purity}
-                        onChange={(e) => updateItem(idx, { purity: e.target.value })}
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs text-on-surface"
-                      >
-                        <option value="22K (916)">22K (916)</option>
-                        <option value="24K (999)">24K (999)</option>
-                        <option value="18K (750)">18K (750)</option>
-                        <option value="14K (585)">14K (585)</option>
-                        <option value="999 Fine">999 Fine</option>
-                        <option value="Silver">Silver</option>
-                        <option value="Old Metal">Old Metal</option>
-                        <option value="Service">Repair / Service</option>
-                      </select>
-                    </div>
-                    <div className="col-span-2">
-                      <label className="block text-[10px] text-outline mb-0.5">Pcs</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={item.pcs}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => updateItem(idx, { pcs: Number(e.target.value) })}
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-center text-on-surface"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Quick Returned Ornament Selector inside any Old Gold / Return row */}
-                  {isRowReturn && (
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                      <span className="text-[9.5px] font-bold text-error mr-0.5">वापस आभूषण चुनें:</span>
-                      {QUICK_ITEM_PRESETS.filter((p) => p.metal !== 'old' && p.purity !== 'Service').map((p) => {
-                        const targetDesc = `Old ${p.description} Return`;
-                        const active = item.description.toLowerCase() === targetDesc.toLowerCase();
-                        return (
-                          <button
-                            key={p.label}
-                            type="button"
-                            onClick={() =>
-                              updateItem(idx, {
-                                description: targetDesc,
-                                purity: 'Old Metal',
-                                rate:
-                                  p.metal === 'silver'
-                                    ? getRateForPurity(p.purity)
-                                    : getRateForPurity('24K (999)'),
-                              })
-                            }
-                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
-                              active
-                                ? 'bg-error text-on-error border-error'
-                                : 'bg-white text-error border-error/30 hover:bg-error-container/20'
-                            }`}
+                              }`}
                           >
-                            {p.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Gross Wt, Net Wt, Rate, Making (3 modes: ₹/g | Flat | %), Amount */}
-                  <div className="grid grid-cols-6 sm:grid-cols-[1fr_1fr_1fr_1fr_1.25fr] gap-1.5">
-                    <div className="col-span-3 sm:col-span-1">
-                      <label className="block text-[10px] text-outline mb-0.5">Gross Wt</label>
-                      <input
-                        type="number"
-                        step="0.001"
-                        min={0}
-                        value={item.gross_wt === 0 ? '' : item.gross_wt}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          updateItem(idx, {
-                            gross_wt: e.target.value === '' ? 0 : Number(e.target.value),
-                          })
-                        }
-                        placeholder="0.000"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
-                      />
-                    </div>
-                    <div className="col-span-3 sm:col-span-1">
-                      <div className="flex items-center justify-between mb-0.5">
-                        <label className="text-[10px] text-secondary font-semibold">Net Wt</label>
-                        {item.less_wt > 0 && (
-                          <span className="text-[8.5px] font-mono text-outline">-{item.less_wt}</span>
+                            {isReturnOnly ? 'RETURN VALUE (वापसी राशि)' : 'RETURN (−) कुल से घटेगा'}
+                          </span>
                         )}
                       </div>
-                      <input
-                        type="number"
-                        step="0.001"
-                        min={0}
-                        value={item.net_wt === 0 ? '' : item.net_wt}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          updateItem(idx, {
-                            net_wt: e.target.value === '' ? 0 : Number(e.target.value),
-                          })
-                        }
-                        placeholder="0.000"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
-                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updateItem(idx, { show_advanced: !item.show_advanced })}
+                          className="text-[10px] font-semibold text-secondary hover:underline"
+                        >
+                          {item.show_advanced ? 'कम विकल्प' : 'Touch% / Less Wt / HUID'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(idx)}
+                          className="text-error hover:bg-error-container/20 p-0.5 rounded"
+                          title="Remove"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-[10px] text-outline mb-0.5">Rate ₹/g</label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={item.rate === 0 ? '' : item.rate}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          updateItem(idx, {
-                            rate: e.target.value === '' ? 0 : Number(e.target.value),
-                          })
-                        }
-                        placeholder="0"
-                        className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
-                      />
-                    </div>
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-[10px] text-outline mb-0.5">
-                        {isSilverItem(item.purity, item.description) ? 'Making ₹/g' : 'Making %'}
-                      </label>
-                      <div className="relative">
+
+                    {/* Description, Purity, Pcs */}
+                    <div className="grid grid-cols-12 gap-1.5">
+                      <div className="col-span-6">
+                        <label className="block text-[10px] text-outline mb-0.5">Description *</label>
+                        <input
+                          type="text"
+                          value={item.description}
+                          onChange={(e) => updateItem(idx, { description: e.target.value })}
+                          placeholder="जैसे Gold Ring / Payal"
+                          className="w-full px-2 py-1.5 bg-surface-container-lowest rounded text-xs font-medium text-on-surface"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <label className="block text-[10px] text-outline mb-0.5">Purity (Auto Rate)</label>
+                        <select
+                          value={item.purity}
+                          onChange={(e) => updateItem(idx, { purity: e.target.value })}
+                          className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs text-on-surface"
+                        >
+                          <option value="22K (916)">22K (916)</option>
+                          <option value="24K (999)">24K (999)</option>
+                          <option value="18K (750)">18K (750)</option>
+                          <option value="14K (585)">14K (585)</option>
+                          <option value="Silver">Silver</option>
+                          <option value="Fine Silver">Fine Silver</option>
+                          <option value="Old Metal">Old Metal</option>
+                          <option value="Service">Repair / Service</option>
+                        </select>
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[10px] text-outline mb-0.5">Pcs</label>
                         <input
                           type="number"
-                          step="any"
                           min={0}
-                          value={item.making_charge_rate === 0 ? '' : item.making_charge_rate}
+                          value={item.pcs}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => updateItem(idx, { pcs: Number(e.target.value) })}
+                          className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-center text-on-surface"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Quick Returned Ornament Selector inside any Old Gold / Return row */}
+                    {isRowReturn && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <span className="text-[9.5px] font-bold text-error mr-0.5">वापस आभूषण चुनें:</span>
+                        {QUICK_ITEM_PRESETS.filter((p) => p.metal !== 'old' && p.purity !== 'Service').map((p) => {
+                          const targetDesc = `Old ${p.description} Return`;
+                          const active = item.description.toLowerCase() === targetDesc.toLowerCase();
+                          return (
+                            <button
+                              key={p.label}
+                              type="button"
+                              onClick={() =>
+                                updateItem(idx, {
+                                  description: targetDesc,
+                                  purity: 'Old Metal',
+                                  rate:
+                                    p.metal === 'silver'
+                                      ? getRateForPurity(p.purity)
+                                      : getRateForPurity('24K (999)'),
+                                })
+                              }
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${active
+                                ? 'bg-error text-on-error border-error'
+                                : 'bg-white text-error border-error/30 hover:bg-error-container/20'
+                                }`}
+                            >
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Gross Wt, Net Wt, Rate, Making (3 modes: ₹/g | Flat | %), Amount */}
+                    <div className="grid grid-cols-6 sm:grid-cols-[1fr_1fr_1fr_1fr_1.25fr] gap-1.5">
+                      <div className="col-span-3 sm:col-span-1">
+                        <label className="block text-[10px] text-outline mb-0.5">Gross Wt</label>
+                        <input
+                          type="number"
+                          step="0.001"
+                          min={0}
+                          value={item.gross_wt === 0 ? '' : item.gross_wt}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) =>
                             updateItem(idx, {
-                              making_charge_type: isSilverItem(item.purity, item.description)
-                                ? 'per_gram'
-                                : 'percent',
-                              making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
+                              gross_wt: e.target.value === '' ? 0 : Number(e.target.value),
                             })
                           }
-                          placeholder={isSilverItem(item.purity, item.description) ? '₹/g' : '0%'}
-                          className="w-full pl-1.5 pr-6 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
+                          placeholder="0.000"
+                          className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
                         />
-                        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-[9.5px] font-bold text-secondary">
-                          {isSilverItem(item.purity, item.description) ? '₹/g' : '%'}
-                        </span>
                       </div>
-                    </div>
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-[10px] text-outline mb-0.5">
-                        Amount ₹
-                        {item.manual_amount_override && (
-                          <button
-                            type="button"
-                            onClick={() => updateItem(idx, { manual_amount_override: false })}
-                            className="text-[9px] text-amber-700 font-bold ml-1 underline"
-                            title="ऑटो-गणना पर वापस लौटें (Reset to auto calculation)"
-                          >
-                            [M↺]
-                          </button>
-                        )}
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={item.amount === 0 ? '' : item.amount}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          updateItem(idx, {
-                            amount: e.target.value === '' ? 0 : Number(e.target.value),
-                            manual_amount_override: true,
-                          })
-                        }
-                        placeholder="0.00"
-                        className="w-full px-1.5 py-1.5 bg-surface-container rounded text-xs font-mono font-bold text-right text-on-surface"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Live Math Transparency Strip (Case A = Minus Amount; Case B Return-Only = Positive Return Value) */}
-                  {(item.net_wt !== 0 || item.amount !== 0) && (
-                    <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-surface-container">
-                      <span className="font-mono">
-                        {isRowReturn && !isReturnOnly ? '(-) ' : ''}
-                        {Math.abs(item.net_wt).toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')}
-                        {isRowReturn
-                          ? ''
-                          : isSilverItem(item.purity, item.description)
-                          ? Number(item.making_charge_rate || 0) > 0
-                            ? ` (+₹${item.making_charge_rate}/g Making)`
-                            : ''
-                          : Number(item.making_charge_rate || 0) > 0
-                          ? ` (+${item.making_charge_rate}% Making)`
-                          : ''}
-                      </span>
-                      <span
-                        className={`font-mono font-bold ${
-                          isRowReturn && !isReturnOnly
-                            ? 'text-error'
-                            : isRowReturn
-                            ? 'text-amber-700'
-                            : 'text-secondary'
-                        }`}
-                      >
-                        {isRowReturn && isReturnOnly
-                          ? `= ₹${Math.abs(item.amount).toLocaleString('en-IN')} (वापसी राशि)`
-                          : item.amount < 0
-                          ? `= -₹${Math.abs(item.amount).toLocaleString('en-IN')}`
-                          : `= ₹${item.amount.toLocaleString('en-IN')}`}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Optional Advanced Row Controls: Less Wt, HUID, Old Gold Touch %, Bhar/mg Helper */}
-                  {item.show_advanced && (
-                    <div className="pt-2 border-t border-surface-container space-y-2">
-                      <div className="grid grid-cols-12 gap-1.5 items-end">
-                        <div className="col-span-4">
-                          <label className="block text-[9px] text-outline mb-0.5">Less Wt (g)</label>
+                      <div className="col-span-3 sm:col-span-1">
+                        <div className="flex items-center justify-between mb-0.5">
+                          <label className="text-[10px] text-secondary font-semibold">Net Wt</label>
+                          {item.less_wt > 0 && (
+                            <span className="text-[8.5px] font-mono text-outline">-{item.less_wt}</span>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="0.001"
+                          min={0}
+                          value={item.net_wt === 0 ? '' : item.net_wt}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              net_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                            })
+                          }
+                          placeholder="0.000"
+                          className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-bold text-secondary"
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] text-outline mb-0.5">Rate ₹/g</label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={item.rate === 0 ? '' : item.rate}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              rate: e.target.value === '' ? 0 : Number(e.target.value),
+                            })
+                          }
+                          placeholder="0"
+                          className="w-full px-1.5 py-1.5 bg-surface-container-lowest rounded text-xs font-mono font-semibold text-on-surface"
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] text-outline mb-0.5">
+                          {isSilverItem(item.purity, item.description) ? 'Making ₹/g' : 'Making %'}
+                        </label>
+                        <div className="relative">
                           <input
                             type="number"
-                            step="0.001"
+                            step="any"
                             min={0}
-                            value={item.less_wt === 0 ? '' : item.less_wt}
+                            value={item.making_charge_rate === 0 ? '' : item.making_charge_rate}
                             onFocus={(e) => e.target.select()}
                             onChange={(e) =>
                               updateItem(idx, {
-                                less_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                                making_charge_type: isSilverItem(item.purity, item.description)
+                                  ? 'per_gram'
+                                  : 'percent',
+                                making_charge_rate: e.target.value === '' ? 0 : Number(e.target.value),
                               })
                             }
-                            placeholder="0.000"
-                            className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                            placeholder={isSilverItem(item.purity, item.description) ? '₹/g' : '0%'}
+                            className="w-full pl-1.5 pr-6 py-1.5 bg-surface-container-lowest rounded text-xs font-mono text-on-surface"
                           />
+                          <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-[9.5px] font-bold text-secondary">
+                            {isSilverItem(item.purity, item.description) ? '₹/g' : '%'}
+                          </span>
                         </div>
-                        <div className="col-span-4">
-                          <label className="block text-[9px] text-outline mb-0.5">HUID</label>
-                          <input
-                            type="text"
-                            value={item.huid}
-                            onChange={(e) => updateItem(idx, { huid: e.target.value })}
-                            placeholder="HUID"
-                            className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
-                          />
-                        </div>
-                        <div className="col-span-4">
-                          <div className="flex items-center justify-between mb-0.5">
-                            <label className="text-[9px] text-error font-bold">Touch %</label>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] text-outline mb-0.5">
+                          Amount ₹
+                          {item.manual_amount_override && (
                             <button
                               type="button"
-                              onClick={() => applyOldGoldTouch(idx, Number(item.touch_percent || 80))}
-                              className="text-[9px] font-bold text-error underline"
+                              onClick={() => updateItem(idx, { manual_amount_override: false })}
+                              className="text-[9px] text-amber-700 font-bold ml-1 underline"
+                              title="ऑटो-गणना पर वापस लौटें (Reset to auto calculation)"
                             >
-                              Apply (-)
+                              [M↺]
                             </button>
-                          </div>
-                          <input
-                            type="number"
-                            value={item.touch_percent || ''}
-                            onFocus={(e) => e.target.select()}
-                            onChange={(e) =>
-                              updateItem(idx, { touch_percent: Number(e.target.value) })
-                            }
-                            placeholder="80%"
-                            className="w-full px-1.5 py-1 bg-error-container/10 border border-error/30 rounded text-xs font-mono text-error"
-                          />
-                        </div>
-                      </div>
-                      {/* Tola / Bhar & Milligram Quick Weight Helper */}
-                      <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
-                        <span className="text-outline font-semibold mr-0.5">Quick Wt:</span>
-                        {[
-                          { label: '1 Bhar (11.664g)', g: 11.664 },
-                          { label: '½ Bhar (5.832g)', g: 5.832 },
-                          { label: '¼ Bhar (2.916g)', g: 2.916 },
-                          { label: '+500mg', g: Number((Math.abs(item.gross_wt || item.net_wt) + 0.5).toFixed(3)) },
-                        ].map((w) => (
-                          <button
-                            key={w.label}
-                            type="button"
-                            onClick={() => updateItem(idx, { gross_wt: w.g })}
-                            className="px-1.5 py-0.5 rounded bg-surface-container hover:bg-secondary/15 text-on-surface font-mono font-semibold"
-                          >
-                            {w.label}
-                          </button>
-                        ))}
+                          )}
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={item.amount === 0 ? '' : item.amount}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              amount: e.target.value === '' ? 0 : Number(e.target.value),
+                              manual_amount_override: true,
+                            })
+                          }
+                          placeholder="0.00"
+                          className="w-full px-1.5 py-1.5 bg-surface-container rounded text-xs font-mono font-bold text-right text-on-surface"
+                        />
                       </div>
                     </div>
-                  )}
-                </div>
+
+                    {/* Live Math Transparency Strip (Case A = Minus Amount; Case B Return-Only = Positive Return Value) */}
+                    {(item.net_wt !== 0 || item.amount !== 0) && (
+                      <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-surface-container">
+                        <span className="font-mono">
+                          {isRowReturn && !isReturnOnly ? '(-) ' : ''}
+                          {Math.abs(item.net_wt).toFixed(3)}g × ₹{item.rate.toLocaleString('en-IN')}
+                          {isRowReturn
+                            ? ''
+                            : isSilverItem(item.purity, item.description)
+                              ? Number(item.making_charge_rate || 0) > 0
+                                ? ` (+₹${item.making_charge_rate}/g Making)`
+                                : ''
+                              : Number(item.making_charge_rate || 0) > 0
+                                ? ` (+${item.making_charge_rate}% Making)`
+                                : ''}
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${isRowReturn && !isReturnOnly
+                            ? 'text-error'
+                            : isRowReturn
+                              ? 'text-amber-700'
+                              : 'text-secondary'
+                            }`}
+                        >
+                          {isRowReturn && isReturnOnly
+                            ? `= ₹${Math.abs(item.amount).toLocaleString('en-IN')} (वापसी राशि)`
+                            : item.amount < 0
+                              ? `= -₹${Math.abs(item.amount).toLocaleString('en-IN')}`
+                              : `= ₹${item.amount.toLocaleString('en-IN')}`}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Optional Advanced Row Controls: Less Wt, HUID, Old Gold Touch %, Bhar/mg Helper */}
+                    {item.show_advanced && (
+                      <div className="pt-2 border-t border-surface-container space-y-2">
+                        <div className="grid grid-cols-12 gap-1.5 items-end">
+                          <div className="col-span-4">
+                            <label className="block text-[9px] text-outline mb-0.5">Less Wt (g)</label>
+                            <input
+                              type="number"
+                              step="0.001"
+                              min={0}
+                              value={item.less_wt === 0 ? '' : item.less_wt}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) =>
+                                updateItem(idx, {
+                                  less_wt: e.target.value === '' ? 0 : Number(e.target.value),
+                                })
+                              }
+                              placeholder="0.000"
+                              className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                            />
+                          </div>
+                          <div className="col-span-4">
+                            <label className="block text-[9px] text-outline mb-0.5">HUID</label>
+                            <input
+                              type="text"
+                              value={item.huid}
+                              onChange={(e) => updateItem(idx, { huid: e.target.value })}
+                              placeholder="HUID"
+                              className="w-full px-1.5 py-1 bg-surface-container-lowest rounded text-xs font-mono"
+                            />
+                          </div>
+                          <div className="col-span-4">
+                            <div className="flex items-center justify-between mb-0.5">
+                              <label className="text-[9px] text-error font-bold">Touch %</label>
+                              <button
+                                type="button"
+                                onClick={() => applyOldGoldTouch(idx, Number(item.touch_percent || 80))}
+                                className="text-[9px] font-bold text-error underline"
+                              >
+                                Apply (-)
+                              </button>
+                            </div>
+                            <input
+                              type="number"
+                              value={item.touch_percent || ''}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) =>
+                                updateItem(idx, { touch_percent: Number(e.target.value) })
+                              }
+                              placeholder="80%"
+                              className="w-full px-1.5 py-1 bg-error-container/10 border border-error/30 rounded text-xs font-mono text-error"
+                            />
+                          </div>
+                        </div>
+                        {/* Tola / Bhar & Milligram Quick Weight Helper */}
+                        <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
+                          <span className="text-outline font-semibold mr-0.5">Quick Wt:</span>
+                          {[
+                            { label: '1 Bhar (11.664g)', g: 11.664 },
+                            { label: '½ Bhar (5.832g)', g: 5.832 },
+                            { label: '¼ Bhar (2.916g)', g: 2.916 },
+                            { label: '+500mg', g: Number((Math.abs(item.gross_wt || item.net_wt) + 0.5).toFixed(3)) },
+                          ].map((w) => (
+                            <button
+                              key={w.label}
+                              type="button"
+                              onClick={() => updateItem(idx, { gross_wt: w.g })}
+                              className="px-1.5 py-0.5 rounded bg-surface-container hover:bg-secondary/15 text-on-surface font-mono font-semibold"
+                            >
+                              {w.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -1629,11 +1621,10 @@ export default function CashMemoBuilderPage() {
                     <button
                       type="button"
                       onClick={() => setApplyGst(!applyGst)}
-                      className={`w-full py-1 rounded text-xs font-bold ${
-                        applyGst
-                          ? 'bg-secondary text-on-secondary'
-                          : 'bg-surface-container text-on-surface-variant'
-                      }`}
+                      className={`w-full py-1 rounded text-xs font-bold ${applyGst
+                        ? 'bg-secondary text-on-secondary'
+                        : 'bg-surface-container text-on-surface-variant'
+                        }`}
                     >
                       {applyGst ? 'ON (+3%)' : 'OFF (0%)'}
                     </button>
@@ -1699,8 +1690,8 @@ export default function CashMemoBuilderPage() {
                   {isNetReturnPayout && !hasRemainingCustomerDue
                     ? `वापसी राशि (Return Value / Payout)`
                     : returnValue > 0 && newItemsSubtotal > 0
-                    ? `कुल देय (New ₹${newItemsSubtotal.toLocaleString('en-IN')} − Return ₹${returnValue.toLocaleString('en-IN')}${oldDues > 0 ? ` + Old ₹${oldDues.toLocaleString('en-IN')}` : ''})`
-                    : `कुल देय (Total = Bill ₹${currentBillTotal.toLocaleString('en-IN')} + Old ₹${oldDues.toLocaleString('en-IN')})`}
+                      ? `कुल देय (New ₹${newItemsSubtotal.toLocaleString('en-IN')} − Return ₹${returnValue.toLocaleString('en-IN')}${oldDues > 0 ? ` + Old ₹${oldDues.toLocaleString('en-IN')}` : ''})`
+                      : `कुल देय (Total = Bill ₹${currentBillTotal.toLocaleString('en-IN')} + Old ₹${oldDues.toLocaleString('en-IN')})`}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-secondary">
                   ₹{combinedTotal.toLocaleString('en-IN')}
@@ -1772,9 +1763,8 @@ export default function CashMemoBuilderPage() {
                 <div>
                   <div className="flex justify-between items-center mb-0.5">
                     <label
-                      className={`text-[11px] font-bold ${
-                        isNetReturnPayout && !hasRemainingCustomerDue ? 'text-amber-700' : 'text-error'
-                      }`}
+                      className={`text-[11px] font-bold ${isNetReturnPayout && !hasRemainingCustomerDue ? 'text-amber-700' : 'text-error'
+                        }`}
                     >
                       {isNetReturnPayout && !hasRemainingCustomerDue
                         ? 'Return Payout (वापसी राशि ₹)'
@@ -1811,11 +1801,10 @@ export default function CashMemoBuilderPage() {
                       key={sz}
                       type="button"
                       onClick={() => handleSelectPrintSize(sz)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        printSize === sz
-                          ? 'bg-secondary text-on-secondary shadow-sm'
-                          : 'text-on-surface-variant'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${printSize === sz
+                        ? 'bg-secondary text-on-secondary shadow-sm'
+                        : 'text-on-surface-variant'
+                        }`}
                     >
                       {sz}
                     </button>

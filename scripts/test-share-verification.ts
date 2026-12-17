@@ -242,5 +242,11 @@ const partialTotals = calculateBillTotals({
   requestedFinalDues: 0,
 });
 assert(partialTotals.currentBillTotal === 10400 && partialTotals.finalDues === 6400, 'Partial payment preserves exact finalDues=6400 even if stale override=0 passed');
+const silverCoinLabel = formatBillShareText(
+  { receipt_number: '100', customer_name: 'SILVER TEST', current_bill_total: 1000, final_dues: 1000 },
+  [{ description: 'Silver Coin', purity: '999 Fine', gross_wt: 5, net_wt: 5, rate: 180, making_charge_type: 'per_gram', making_charge_rate: 20, making_charge: 100, amount: 1000 }],
+  sampleShop
+);
+assert(silverCoinLabel.includes('*Silver Coin*') && !silverCoinLabel.includes('(999 Fine)'), 'Never shows purity tag on any silver item in receipt text');
 console.log('✅ Case A / Case B return math, silver formatting, partial dues, & weight invariant tests passed.');
 console.log('✅ Share formatting (multi-item WhatsApp & Email) tests passed.');
