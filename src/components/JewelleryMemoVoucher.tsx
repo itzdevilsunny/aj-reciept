@@ -55,7 +55,6 @@ export default function JewelleryMemoVoucher({
   const discountAmount = Number(receipt?.discount_amount ?? receipt?.discount ?? 0);
   const oldDues = Number(receipt?.old_dues ?? 0);
   const amountReceived = Number(receipt?.amount_received ?? receipt?.paid_amount ?? 0);
-  const manualOverride = Boolean(receipt?.manual_dues_override);
 
   const computedTotals = calculateBillTotals({
     items,
@@ -67,13 +66,6 @@ export default function JewelleryMemoVoucher({
         : undefined,
     oldDues,
     amountReceived,
-    manualDuesOverride: manualOverride,
-    requestedFinalDues:
-      receipt?.final_dues !== undefined && receipt?.final_dues !== null
-        ? Number(receipt.final_dues)
-        : receipt?.due_balance !== undefined && receipt?.due_balance !== null
-        ? Number(receipt.due_balance)
-        : undefined,
   });
 
   const isReturnOnly =

@@ -126,8 +126,6 @@ export default function CashMemoBuilderPage() {
   // 4-Metric Settlement
   const [amountReceived, setAmountReceived] = useState<number>(0);
   const [paymentMode, setPaymentMode] = useState<string>('CASH');
-  const [manualDuesOverride, setManualDuesOverride] = useState<boolean>(false);
-  const [customFinalDues, setCustomFinalDues] = useState<number>(0);
   const [notes, setNotes] = useState('');
 
   // Action Status
@@ -548,8 +546,6 @@ export default function CashMemoBuilderPage() {
     setManualRoundOff(false);
     setCustomRoundOff(0);
     setAmountReceived(0);
-    setManualDuesOverride(false);
-    setCustomFinalDues(0);
     setNotes('');
     setSaveSuccess(null);
     setLastSaved(null);
@@ -572,8 +568,6 @@ export default function CashMemoBuilderPage() {
     requestedRoundOff: manualRoundOff ? Number(customRoundOff || 0) : undefined,
     oldDues: Number(oldDues || 0),
     amountReceived: Number(amountReceived || 0),
-    manualDuesOverride,
-    requestedFinalDues: manualDuesOverride ? Number(customFinalDues || 0) : undefined,
   });
 
   const {
@@ -591,14 +585,12 @@ export default function CashMemoBuilderPage() {
     currentBillTotal,
     combinedTotal,
     autoFinalDues,
-    finalDues,
     amountInWords,
   } = billTotals;
 
   const autoRo = { roundOff: autoRoundOff, roundedTotal: currentBillTotal };
   const numReceived = Math.max(0, Number(amountReceived || 0));
   const changeReturn = numReceived > combinedTotal ? Number((numReceived - combinedTotal).toFixed(2)) : 0;
-  const isManualDuesDivergent = manualDuesOverride && Math.abs(finalDues - autoFinalDues) > 0.01;
   const effectiveLdt = numReceived > 0 ? billDate : priorLdt;
 
   const livePreviewReceipt = {
@@ -647,8 +639,6 @@ export default function CashMemoBuilderPage() {
     customRoundOff,
     oldDues,
     amountReceived,
-    manualDuesOverride,
-    customFinalDues,
     paymentMode,
     notes,
   });
@@ -1723,10 +1713,7 @@ export default function CashMemoBuilderPage() {
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setAmountReceived(combinedTotal);
-                  setManualDuesOverride(false);
-                }}
+                onClick={() => setAmountReceived(combinedTotal)}
                 className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-900 text-[11px] font-bold hover:bg-emerald-200"
               >
                 {isNetReturnPayout && !hasRemainingCustomerDue
@@ -1735,20 +1722,14 @@ export default function CashMemoBuilderPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setAmountReceived(Math.round(combinedTotal / 2));
-                  setManualDuesOverride(false);
-                }}
+                onClick={() => setAmountReceived(Math.round(combinedTotal / 2))}
                 className="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[11px] font-bold hover:bg-surface-container-high"
               >
                 {isNetReturnPayout && !hasRemainingCustomerDue ? '50% Payout' : '50% Advance'}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setAmountReceived(0);
-                  setManualDuesOverride(false);
-                }}
+                onClick={() => setAmountReceived(0)}
                 className="px-2.5 py-1 rounded bg-error-container/20 text-error text-[11px] font-bold hover:bg-error-container/40"
               >
                 {isNetReturnPayout && !hasRemainingCustomerDue
