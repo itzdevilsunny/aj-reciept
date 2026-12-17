@@ -73,6 +73,52 @@ export function normalizeItemWeights(
 }
 
 /**
+ * Strips "925" and "(925 Silver)" artifacts from silver item descriptions/purity labels.
+ */
+export function sanitizeSilverText(text?: string | null): string {
+  return String(text || '')
+    .replace(/\(\s*925(?:\s+silver)?\s*\)/gi, '')
+    .replace(/\b925\b(?:\s+silver)?/gi, (m) => (m.toLowerCase().includes('silver') ? 'Silver' : ''))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizePurityValue(purity?: string | null): string {
+  const raw = String(purity || '').trim();
+  if (!raw) return '22K (916)';
+  if (/^925(?:\s*silver)?$/i.test(raw)) return 'Silver';
+  return raw;
+}
+
+/**
+ * Formats an item's description and optional purity suffix for receipts & shares.
+ * For ALL silver items, removes "925" and suppresses redundant "(925 Silver)" / "(Silver)" tags.
+ */
+export function formatReceiptItemLabel(it: any): { description: string; purityTag: string } {
+  const rawDesc = String(it?.description || it?.name || 'Ornament').trim();
+  const rawPurity = String(it?.purity || '').trim();
+  const silver = isSilverItem(rawPurity, rawDesc) || it?.making_charge_type === 'per_gram';
+
+  if (silver) {
+    const cleanDesc = sanitizeSilverText(rawDesc) || 'Silver Jewellery';
+    const cleanPurity = sanitizeSilverText(rawPurity);
+    const suppressPurity =
+      !cleanPurity ||
+      /^silver$/i.test(cleanPurity) ||
+      cleanDesc.toLowerCase().includes(cleanPurity.toLowerCase());
+    return {
+      description: cleanDesc,
+      purityTag: suppressPurity ? '' : ` (${cleanPurity})`,
+    };
+  }
+
+  return {
+    description: rawDesc,
+    purityTag: rawPurity ? ` (${rawPurity})` : '',
+  };
+}
+
+/**
  * Returns whether an item row represents an Old Gold / Silver Return item.
  */
 export function isRowReturnItem(it: any): boolean {
@@ -153,13 +199,8 @@ export function calculateBillTotals(input: BillTotalsInput): BillTotalsResult {
       numOldDues > 0
         ? Number(Math.abs(currentBillTotal - numOldDues).toFixed(2))
         : currentBillTotal;
-    const autoFinalDues = Number(Math.max(0, combinedTotal - numReceived).toFixed(2));
-    const finalDues =
-      input.manualDuesOverride &&
-      input.requestedFinalDues !== undefined &&
-      input.requestedFinalDues !== null
-        ? Number(Math.max(0, Number(input.requestedFinalDues)).toFixed(2))
-        : autoFinalDues;
+    const autoFinalDues = Number(Math.max(0, Number((combinedTotal - numReceived).toFixed(2))).toFixed(2));
+    const finalDues = autoFinalDues;
     const khataDueBalance = hasRemainingCustomerDue ? finalDues : 0;
     const amountInWords = amountInWordsIndian(currentBillTotal);
 
@@ -207,13 +248,8 @@ export function calculateBillTotals(input: BillTotalsInput): BillTotalsResult {
       numOldDues > 0
         ? Number(Math.abs(currentBillTotal - numOldDues).toFixed(2))
         : currentBillTotal;
-    const autoFinalDues = Number(Math.max(0, combinedTotal - numReceived).toFixed(2));
-    const finalDues =
-      input.manualDuesOverride &&
-      input.requestedFinalDues !== undefined &&
-      input.requestedFinalDues !== null
-        ? Number(Math.max(0, Number(input.requestedFinalDues)).toFixed(2))
-        : autoFinalDues;
+    const autoFinalDues = Number(Math.max(0, Number((combinedTotal - numReceived).toFixed(2))).toFixed(2));
+    const finalDues = autoFinalDues;
     const khataDueBalance = hasRemainingCustomerDue ? finalDues : 0;
     const amountInWords = `${amountInWordsIndian(currentBillTotal)} (Return Payout)`;
 
@@ -255,13 +291,8 @@ export function calculateBillTotals(input: BillTotalsInput): BillTotalsResult {
 
   const currentBillTotal = Number(Math.max(0, rawCurrentBill + roundOff).toFixed(2));
   const combinedTotal = Number((currentBillTotal + numOldDues).toFixed(2));
-  const autoFinalDues = Number(Math.max(0, combinedTotal - numReceived).toFixed(2));
-  const finalDues =
-    input.manualDuesOverride &&
-    input.requestedFinalDues !== undefined &&
-    input.requestedFinalDues !== null
-      ? Number(Number(input.requestedFinalDues).toFixed(2))
-      : autoFinalDues;
+  const autoFinalDues = Number(Math.max(0, Number((combinedTotal - numReceived).toFixed(2))).toFixed(2));
+  const finalDues = autoFinalDues;
 
   return {
     newItemsSubtotal,
@@ -325,8 +356,11 @@ export function processBillLineItems(
 
   const staged = items.map((item: any, idx: number) => {
     const srNo = Number(item.sr_no ?? idx + 1);
-    const desc = String(item.description || item.name || 'Gold Ornament').trim();
-    const purity = item.purity || '22K (916)';
+    const rawDesc = String(item.description || item.name || 'Gold Ornament').trim();
+    const rawPurity = normalizePurityValue(item.purity || '22K (916)');
+    const silver = isSilverItem(rawPurity, rawDesc) || item.making_charge_type === 'per_gram';
+    const desc = silver ? sanitizeSilverText(rawDesc) || 'Silver Jewellery' : rawDesc;
+    const purity = silver ? (sanitizeSilverText(rawPurity) || 'Silver') : rawPurity;
     const pcs = Math.max(0, Math.round(Number(item.pcs ?? 1)));
     const isReturn = isReturnItem(purity, desc);
 

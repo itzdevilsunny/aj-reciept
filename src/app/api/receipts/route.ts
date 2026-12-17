@@ -295,11 +295,7 @@ export async function POST(request: Request) {
             : undefined,
         oldDues,
         amountReceived: numAmountReceived,
-        manualDuesOverride: Boolean(manual_dues_override),
-        requestedFinalDues:
-          manual_dues_override && requestedFinalDues !== undefined && requestedFinalDues !== null
-            ? Number(requestedFinalDues)
-            : undefined,
+        manualDuesOverride: false,
       });
 
       const {
@@ -388,7 +384,7 @@ export async function POST(request: Request) {
           newLdt,
           finalDues,
           finalDues,
-          toDbBool(Boolean(manual_dues_override)),
+          toDbBool(false),
           amountInWords,
           payment_mode,
           paymentStatus,
@@ -540,7 +536,7 @@ export async function POST(request: Request) {
         amount_received: numAmountReceived,
         last_deposit_date: newLdt,
         final_dues: finalDues,
-        manual_dues_override: Boolean(manual_dues_override),
+        manual_dues_override: false,
         amount_in_words: amountInWords,
         payment_mode,
         payment_status: paymentStatus,

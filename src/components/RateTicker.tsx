@@ -202,7 +202,7 @@ export default function RateTicker({ rates, onRatesUpdated }: RateTickerProps) {
               ₹{s1g}
               <span className="font-label-sm text-label-sm text-on-surface-variant font-normal">/g</span>
             </span>
-            <span className="font-label-sm text-label-sm text-outline">चांदी 925</span>
+            <span className="font-label-sm text-label-sm text-outline">चांदी (Silver)</span>
           </div>
         </div>
 

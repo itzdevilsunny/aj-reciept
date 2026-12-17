@@ -1,6 +1,11 @@
 import { generatePdfFile, generatePdfBase64, exportElementToPdf } from './pdf-export';
 import { formatDateDDMMYYYY, getItemMakingPercent, isSilverItem } from './number-to-words';
-import { calculateBillTotals, getLineDisplayAmount, isRowReturnItem } from './billing-math';
+import {
+  calculateBillTotals,
+  formatReceiptItemLabel,
+  getLineDisplayAmount,
+  isRowReturnItem,
+} from './billing-math';
 
 /**
  * Structured bill sharing utility for WhatsApp & Email (Resend + mailto fallback)
@@ -106,8 +111,7 @@ export function formatBillShareText(
   if (effectiveItems.length > 0) {
     itemsFormatted = effectiveItems
       .map((it: any, idx: number) => {
-        const desc = it.description || it.name || 'Jewellery Item';
-        const purityStr = it.purity ? ` (${it.purity})` : '';
+        const { description: desc, purityTag: purityStr } = formatReceiptItemLabel(it);
         const huidStr = it.huid ? ` [HUID: ${it.huid}]` : '';
         const pcs = Number(it.pcs ?? 1);
         const gross = Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)).toFixed(3);
@@ -118,14 +122,19 @@ export function formatBillShareText(
         const silver = isSilverItem(it.purity, desc) || it.making_charge_type === 'per_gram';
         const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
         const makingRate = Number(it.making_charge_rate ?? 0);
+        const netNum = Math.abs(Number(it.net_wt ?? it.net_weight ?? 0));
+        const effectiveSilverRate =
+          makingRate > 0
+            ? makingRate
+            : netNum > 0 && makingAmt > 0
+            ? Number((makingAmt / netNum).toFixed(2))
+            : 0;
         const isRet = isRowReturnItem(it);
         const lineAmt = getLineDisplayAmount(it, isReturnOnly);
         const makingStr = isRet
           ? '-'
           : silver
-          ? makingRate > 0
-            ? `Rs ${makingAmt.toLocaleString('en-IN')} (Rs ${makingRate}/g)`
-            : `Rs ${makingAmt.toLocaleString('en-IN')}`
+          ? `Rs ${effectiveSilverRate}/g`
           : `${getItemMakingPercent(it)}%`;
         const amtStr =
           lineAmt < 0
@@ -135,8 +144,11 @@ export function formatBillShareText(
       })
       .join('\n\n');
   } else if (receipt.first_item_name) {
-    const purity = receipt.first_item_purity ? ` (${receipt.first_item_purity})` : '';
-    itemsFormatted = `*${receipt.first_item_name}${purity}*`;
+    const { description, purityTag } = formatReceiptItemLabel({
+      description: receipt.first_item_name,
+      purity: receipt.first_item_purity,
+    });
+    itemsFormatted = `*${description}${purityTag}*`;
   } else {
     itemsFormatted = '*Jewellery Ornament Items*';
   }

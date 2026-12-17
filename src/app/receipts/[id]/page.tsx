@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import JewelleryMemoVoucher from '@/components/JewelleryMemoVoucher';
 import { MemoType } from '@/lib/types';
 import { getItemMakingPercent, isReturnItem, isSilverItem } from '@/lib/number-to-words';
-import { calculateBillTotals, isRowReturnItem, normalizeItemWeights } from '@/lib/billing-math';
+import { calculateBillTotals, isRowReturnItem, normalizeItemWeights, normalizePurityValue } from '@/lib/billing-math';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { shareBillOnWhatsApp, shareBillViaEmail } from '@/lib/share-bill';
 
@@ -133,7 +133,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
           id: it.id,
           sr_no: it.sr_no ?? i + 1,
           description: it.description || it.name || '',
-          purity: it.purity || '22K (916)',
+          purity: normalizePurityValue(it.purity || '22K (916)'),
           huid: it.huid || '',
           pcs: Number(it.pcs ?? 1),
           gross_wt: Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0)),
@@ -157,7 +157,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
       apply_gst: Boolean(r.apply_gst) || Number(r.gst_amount || 0) > 0,
       old_dues: Number(r.old_dues ?? 0),
       amount_received: Number(r.amount_received ?? r.paid_amount ?? 0),
-      manual_dues_override: Boolean(r.manual_dues_override),
+      manual_dues_override: false,
       final_dues: Number(r.final_dues ?? r.due_balance ?? 0),
       payment_mode: r.payment_mode || 'CASH',
       notes: r.notes || '',
@@ -473,7 +473,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
         {finalDues > 0 && (
           <button
             onClick={() => {
-              setSettleAmount(String(finalDues));
+              setSettleAmount('');
               setShowSettle(true);
             }}
             className="flex-1 min-w-[70px] py-2.5 px-2 rounded-xl bg-error-container text-error font-semibold flex items-center justify-center gap-1 hover:bg-error-container/80 transition-all text-xs"
@@ -605,7 +605,7 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                         <option value="18K (750)">18K (750)</option>
                         <option value="14K (585)">14K (585)</option>
                         <option value="999 Fine">999 Fine</option>
-                        <option value="925 Silver">925 Silver</option>
+                        <option value="Silver">Silver</option>
                         <option value="Old Metal">Old Metal</option>
                         <option value="Service">Repair / Service</option>
                       </select>
@@ -844,11 +844,33 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
             </div>
             <form onSubmit={handleSettleSubmit} className="space-y-3">
               <div>
-                <label className="block font-label-sm text-outline mb-1">जमा राशि ₹</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-label-sm text-outline">जमा राशि ₹</label>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSettleAmount(String(Math.round(finalDues / 2)))}
+                      className="px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold text-on-surface"
+                    >
+                      50%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSettleAmount(String(finalDues))}
+                      className="px-2 py-0.5 rounded bg-emerald-100 text-[10px] font-bold text-emerald-900"
+                    >
+                      Full Paid
+                    </button>
+                  </div>
+                </div>
                 <input
                   type="number"
+                  step="any"
+                  min={1}
+                  max={finalDues}
                   value={settleAmount}
                   onChange={(e) => setSettleAmount(e.target.value)}
+                  placeholder={`आंशिक या पूरा (Max ₹${finalDues.toLocaleString('en-IN')})`}
                   className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-mono text-on-surface"
                   required
                 />

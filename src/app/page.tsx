@@ -51,8 +51,8 @@ const QUICK_ITEM_PRESETS: Array<{
   { label: 'Mangalsutra', description: 'Gold Mangalsutra', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
   { label: 'Earrings (झुमका)', description: 'Gold Earrings', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
   { label: 'Bangles (कंगन)', description: 'Gold Bangles', purity: '22K (916)', metal: '22k', defaultMakingType: 'percent' },
-  { label: 'Payal (पायल)', description: 'Silver Payal', purity: '925 Silver', metal: 'silver', defaultMakingType: 'per_gram' },
-  { label: 'Bichiya (बिछिया)', description: 'Silver Bichiya', purity: '925 Silver', metal: 'silver', defaultMakingType: 'per_gram' },
+  { label: 'Payal (पायल)', description: 'Silver Payal', purity: 'Silver', metal: 'silver', defaultMakingType: 'per_gram' },
+  { label: 'Bichiya (बिछिया)', description: 'Silver Bichiya', purity: 'Silver', metal: 'silver', defaultMakingType: 'per_gram' },
   { label: 'Coin (सिक्का)', description: 'Silver Coin', purity: '999 Fine', metal: 'silver', defaultMakingType: 'per_gram' },
   { label: 'Repair (मरम्मत)', description: 'Jewellery Repair', purity: 'Service', metal: '22k', defaultMakingType: 'percent' },
   { label: 'Old Gold Return (-)', description: 'Old Gold Return', purity: 'Old Metal', metal: 'old', defaultMakingType: 'percent' },
@@ -610,10 +610,10 @@ export default function CashMemoBuilderPage() {
     current_bill_total: currentBillTotal,
     old_dues: oldDues,
     combined_total: combinedTotal,
-    amount_received: Math.min(combinedTotal, numReceived) || numReceived,
+    amount_received: numReceived,
     last_deposit_date: effectiveLdt,
-    final_dues: finalDues,
-    manual_dues_override: manualDuesOverride,
+    final_dues: autoFinalDues,
+    manual_dues_override: false,
     amount_in_words: amountInWords,
     payment_mode: paymentMode,
     notes,
@@ -679,9 +679,9 @@ export default function CashMemoBuilderPage() {
       round_off: effectiveRoundOff,
       apply_gst: applyGst,
       old_dues: Number(oldDues || 0),
-      amount_received: numReceived > combinedTotal && !manualDuesOverride ? combinedTotal : numReceived,
-      final_dues: finalDues,
-      manual_dues_override: manualDuesOverride,
+      amount_received: numReceived,
+      final_dues: autoFinalDues,
+      manual_dues_override: false,
       payment_mode: paymentMode,
       notes: notes.trim() || null,
     };
@@ -1180,7 +1180,7 @@ export default function CashMemoBuilderPage() {
                       <option value="24K (999)">24K (999)</option>
                       <option value="18K (750)">18K (750)</option>
                       <option value="14K (585)">14K (585)</option>
-                      <option value="925 Silver">925 Silver</option>
+                      <option value="Silver">Silver</option>
                     </select>
                   </div>
                   <div>
@@ -1282,7 +1282,7 @@ export default function CashMemoBuilderPage() {
                         <option value="18K (750)">18K (750)</option>
                         <option value="14K (585)">14K (585)</option>
                         <option value="999 Fine">999 Fine</option>
-                        <option value="925 Silver">925 Silver</option>
+                        <option value="Silver">Silver</option>
                         <option value="Old Metal">Old Metal</option>
                         <option value="Service">Repair / Service</option>
                       </select>
@@ -1458,8 +1458,8 @@ export default function CashMemoBuilderPage() {
                         {isRowReturn
                           ? ''
                           : isSilverItem(item.purity, item.description)
-                          ? Number(item.making_charge || 0) > 0
-                            ? ` + Making ₹${Math.round(item.making_charge).toLocaleString('en-IN')} (₹${item.making_charge_rate}/g)`
+                          ? Number(item.making_charge_rate || 0) > 0
+                            ? ` (+₹${item.making_charge_rate}/g Making)`
                             : ''
                           : Number(item.making_charge_rate || 0) > 0
                           ? ` (+${item.making_charge_rate}% Making)`
@@ -1780,34 +1780,15 @@ export default function CashMemoBuilderPage() {
                         ? 'Return Payout (वापसी राशि ₹)'
                         : 'Final Dues (₹)'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!manualDuesOverride) setCustomFinalDues(autoFinalDues);
-                        setManualDuesOverride(!manualDuesOverride);
-                      }}
-                      className="text-[10px] font-bold text-secondary hover:underline"
-                    >
-                      {manualDuesOverride ? 'Lock Auto' : 'Edit'}
-                    </button>
+                    <span className="text-[9.5px] font-semibold text-outline">Auto</span>
                   </div>
                   <input
                     type="number"
                     step="any"
-                    readOnly={!manualDuesOverride}
-                    value={manualDuesOverride ? customFinalDues : autoFinalDues}
-                    onChange={(e) => setCustomFinalDues(Number(e.target.value))}
-                    className={`w-full px-2.5 py-2 rounded-lg text-base font-mono font-bold border ${
-                      manualDuesOverride
-                        ? 'bg-surface-container-lowest text-error border-error'
-                        : 'bg-surface-container text-error/90 border-transparent'
-                    }`}
+                    readOnly
+                    value={autoFinalDues}
+                    className="w-full px-2.5 py-2 rounded-lg text-base font-mono font-bold border bg-surface-container text-error/90 border-transparent"
                   />
-                  {isManualDuesDivergent && (
-                    <span className="text-[10px] text-amber-700 font-bold block mt-0.5">
-                      ⚠️ Manual override differs from ₹{autoFinalDues.toLocaleString('en-IN')}
-                    </span>
-                  )}
                 </div>
               </div>
             </div>

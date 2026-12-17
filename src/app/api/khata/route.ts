@@ -124,12 +124,17 @@ export async function POST(request: Request) {
 
       if (receipt_id) {
         const recRes = await tx.query(
-          'SELECT COALESCE(final_dues, due_balance, 0) as due, COALESCE(amount_received, paid_amount, 0) as paid FROM receipts WHERE id = $1',
+          `SELECT COALESCE(final_dues, due_balance, 0) as due,
+                  COALESCE(amount_received, paid_amount, 0) as paid,
+                  COALESCE(combined_total, COALESCE(current_bill_total, grand_total, 0) + COALESCE(old_dues, 0)) as combined
+           FROM receipts WHERE id = $1`,
           [receipt_id]
         );
         if (recRes.rows.length > 0) {
-          const recDue = Math.max(0, Number(recRes.rows[0].due) - numAmount);
-          const recPaid = Number(recRes.rows[0].paid) + numAmount;
+          const prevRecDue = Number(recRes.rows[0].due || 0);
+          const combined = Number(recRes.rows[0].combined || 0);
+          const recPaid = Number((Number(recRes.rows[0].paid || 0) + numAmount).toFixed(2));
+          const recDue = Math.max(0, Number(Math.min(prevRecDue - numAmount, combined - recPaid).toFixed(2)));
           const status = recDue === 0 ? 'PAID' : 'PARTIAL';
           await tx.query(
             `UPDATE receipts SET due_balance = $1, final_dues = $2, paid_amount = $3, amount_received = $4,
@@ -139,7 +144,10 @@ export async function POST(request: Request) {
         }
       } else {
         const openRecs = await tx.query(
-          `SELECT id, COALESCE(final_dues, due_balance, 0) as due, COALESCE(amount_received, paid_amount, 0) as paid
+          `SELECT id,
+                  COALESCE(final_dues, due_balance, 0) as due,
+                  COALESCE(amount_received, paid_amount, 0) as paid,
+                  COALESCE(combined_total, COALESCE(current_bill_total, grand_total, 0) + COALESCE(old_dues, 0)) as combined
            FROM receipts WHERE customer_id = $1 AND COALESCE(final_dues, due_balance, 0) > 0 ORDER BY created_at ASC`,
           [customer_id]
         );
@@ -147,9 +155,10 @@ export async function POST(request: Request) {
         for (const rec of openRecs.rows) {
           if (remaining <= 0) break;
           const currentDue = Number(rec.due || 0);
+          const combined = Number(rec.combined || 0);
           const toDeduct = Math.min(remaining, currentDue);
-          const nextDue = currentDue - toDeduct;
-          const nextPaid = Number(rec.paid || 0) + toDeduct;
+          const nextPaid = Number((Number(rec.paid || 0) + toDeduct).toFixed(2));
+          const nextDue = Math.max(0, Number((combined - nextPaid).toFixed(2)));
           const nextStatus = nextDue === 0 ? 'PAID' : 'PARTIAL';
 
           await tx.query(
@@ -157,7 +166,7 @@ export async function POST(request: Request) {
              last_deposit_date = $5, payment_status = $6 WHERE id = $7`,
             [nextDue, nextDue, nextPaid, nextPaid, paidDate, nextStatus, rec.id]
           );
-          remaining -= toDeduct;
+          remaining = Number((remaining - toDeduct).toFixed(2));
         }
       }
 

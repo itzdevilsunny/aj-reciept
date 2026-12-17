@@ -208,11 +208,7 @@ export async function PUT(
             : undefined,
         oldDues: effectiveOldDues,
         amountReceived: numPaid,
-        manualDuesOverride: Boolean(manual_dues_override),
-        requestedFinalDues:
-          manual_dues_override && requestedFinalDues !== undefined && requestedFinalDues !== null
-            ? Number(requestedFinalDues)
-            : undefined,
+        manualDuesOverride: false,
       });
 
       const {
@@ -300,7 +296,7 @@ export async function PUT(
           newLdt,
           finalDues,
           finalDues,
-          toDbBool(Boolean(manual_dues_override)),
+          toDbBool(false),
           amountInWords,
           payment_mode,
           paymentStatus,

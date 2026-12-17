@@ -204,7 +204,7 @@ export default function KhataPage() {
                       <button
                         onClick={() => {
                           setSelectedCust(cust);
-                          setSettleAmount(String(due));
+                          setSettleAmount('');
                         }}
                         className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-sm font-semibold hover:bg-secondary/90 transition-all shadow-sm"
                       >
@@ -244,11 +244,33 @@ export default function KhataPage() {
 
             <form onSubmit={handleSettle} className="space-y-3">
               <div>
-                <label className="block font-label-sm text-outline mb-1">जमा राशि (Amount) ₹</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-label-sm text-outline">जमा राशि (Amount) ₹</label>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSettleAmount(String(Math.round(Number(selectedCust.khata_balance || 0) / 2)))}
+                      className="px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold text-on-surface"
+                    >
+                      50%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSettleAmount(String(Number(selectedCust.khata_balance || 0)))}
+                      className="px-2 py-0.5 rounded bg-emerald-100 text-[10px] font-bold text-emerald-900"
+                    >
+                      Full Paid
+                    </button>
+                  </div>
+                </div>
                 <input
                   type="number"
+                  step="any"
+                  min={1}
+                  max={Number(selectedCust.khata_balance || 0)}
                   value={settleAmount}
                   onChange={(e) => setSettleAmount(e.target.value)}
+                  placeholder={`आंशिक या पूरा (Max ₹${Number(selectedCust.khata_balance || 0).toLocaleString('en-IN')})`}
                   className="w-full px-3 py-2 bg-surface-container-low rounded-lg font-numeric-table text-on-surface"
                   required
                 />

@@ -8,6 +8,7 @@ import {
 } from '@/lib/number-to-words';
 import {
   calculateBillTotals,
+  formatReceiptItemLabel,
   getLineDisplayAmount,
   isRowReturnItem,
 } from '@/lib/billing-math';
@@ -253,8 +254,7 @@ export default function JewelleryMemoVoucher({
               {items.length > 0 ? (
                 items.map((it, idx) => {
                   const srNo = it.sr_no ?? idx + 1;
-                  const desc = it.description || it.name || 'Ornament';
-                  const purity = it.purity ? ` (${it.purity})` : '';
+                  const { description: desc, purityTag: purity } = formatReceiptItemLabel(it);
                   const huid = it.huid ? ` • HUID:${it.huid}` : '';
                   const pcs = Number(it.pcs ?? 1);
                   const grossWt = Math.abs(Number(it.gross_wt ?? it.gross_weight ?? 0));
@@ -264,6 +264,12 @@ export default function JewelleryMemoVoucher({
                   const silver = isSilverItem(it.purity, desc) || it.making_charge_type === 'per_gram';
                   const makingAmt = Number(it.making_charge ?? it.making_charge_total ?? 0);
                   const makingRate = Number(it.making_charge_rate ?? 0);
+                  const effectiveSilverRate =
+                    makingRate > 0
+                      ? makingRate
+                      : netWt > 0 && makingAmt > 0
+                      ? Number((makingAmt / netWt).toFixed(2))
+                      : 0;
                   const makingPct = getItemMakingPercent(it);
                   const rawAmount = Number(it.amount ?? it.total_price ?? 0);
                   const isRetRow = isRowReturnItem(it);
@@ -317,14 +323,7 @@ export default function JewelleryMemoVoucher({
                         {isRetRow ? (
                           '-'
                         ) : silver ? (
-                          <>
-                            {makingAmt > 0 ? makingAmt.toLocaleString('en-IN') : '0'}
-                            {makingRate > 0 && (
-                              <span className="block text-[8.5px] text-slate-500">
-                                ₹{makingRate}/g
-                              </span>
-                            )}
-                          </>
+                          effectiveSilverRate > 0 ? `₹${effectiveSilverRate}/g` : '₹0/g'
                         ) : (
                           `${makingPct}%`
                         )}
@@ -399,46 +398,45 @@ export default function JewelleryMemoVoucher({
             </div>
 
             <div className="px-2.5 py-1.5 border border-slate-500 rounded-lg bg-[#fcfaf5] grid grid-cols-2 gap-x-4 gap-y-1">
-              <div className="flex justify-between gap-1">
-                <span className="font-bold text-slate-800">Old Dues :</span>
-                <span className="font-mono font-bold text-slate-900">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-bold text-slate-800 whitespace-nowrap shrink-0">Old Dues :</span>
+                <span className="font-mono font-bold text-slate-900 text-right">
                   {oldDues.toFixed(2)}
                 </span>
               </div>
-              <div className="flex justify-between gap-1">
-                <span className="font-bold text-slate-800">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-bold text-slate-800 whitespace-nowrap shrink-0">
                   {isNetReturnPayout && !hasRemainingCustomerDue
                     ? 'Payout Paid :'
                     : 'Amount Received :'}
                 </span>
-                <span className="font-mono font-bold text-emerald-800">
-                  {amountReceived.toFixed(2)}{' '}
-                  <span className="text-[9.5px] font-normal text-slate-600">
-                    LDT:{ldtDisplay}
+                <div className="font-mono text-right leading-tight">
+                  <span className="font-bold text-emerald-800 block">
+                    {amountReceived.toFixed(2)}
                   </span>
-                </span>
+                  <span className="text-[9px] font-normal text-slate-600 whitespace-nowrap block">
+                    LDT: {ldtDisplay}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between gap-1">
-                <span className="font-bold text-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-800 whitespace-nowrap shrink-0">
                   {isNetReturnPayout && !hasRemainingCustomerDue
                     ? 'Return Value :'
                     : 'Total :'}
                 </span>
-                <span className="font-mono font-bold text-slate-900">
+                <span className="font-mono font-bold text-slate-900 text-right">
                   {combinedTotal.toFixed(2)}
                 </span>
               </div>
-              <div className="flex justify-between gap-1">
-                <span className="font-bold text-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-800 whitespace-nowrap shrink-0">
                   {isNetReturnPayout && !hasRemainingCustomerDue
                     ? 'Return Payout :'
                     : 'Final Dues :'}
-                  {manualOverride && (
-                    <span className="ml-1 text-[9px] text-amber-700 font-semibold">[M]</span>
-                  )}
                 </span>
                 <span
-                  className={`font-mono font-extrabold ${
+                  className={`font-mono font-extrabold text-right ${
                     isNetReturnPayout && !hasRemainingCustomerDue
                       ? 'text-amber-700'
                       : finalDues > 0

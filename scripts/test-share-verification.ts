@@ -137,8 +137,10 @@ assert(text.includes('Customer: MANISH JI [1114]'), 'Contains customer name + co
 assert(text.includes('1. *22K Gold Ring (916)'), 'Contains 1st product');
 assert(text.includes('2. *14K Gold Pendant (14K (585))'), 'Contains 2nd product (14K Gold)');
 assert(text.includes('Making: 10% | Amount: Rs 38,226.76'), 'Gold shows Making % without making rupee amount');
-assert(text.includes('3. *Silver Payal (925 Silver)'), 'Contains 3rd product (Silver)');
-assert(text.includes('Making: Rs 300 (Rs 15/g) | Amount: Rs 2,100'), 'Silver shows per-gram making charge');
+assert(text.includes('3. *Silver Payal*'), 'Contains 3rd product (Silver without 925)');
+assert(!text.includes('925'), 'Zero 925 in silver receipt text');
+assert(text.includes('Making: Rs 15/g | Amount: Rs 2,100'), 'Silver shows ONLY per-gram making rate without rupee making total');
+assert(!text.includes('Rs 300'), 'Silver making rupee total 300 hidden');
 assert(text.includes('4. *Old Gold Return'), 'Contains 4th product');
 assert(text.includes('Gross: 2.500g | Less: 0.500g | Net: 2.000g @ Rs 7,200/g'), 'Return row keeps positive weights');
 assert(text.includes('Making: - | Amount: -Rs 14,400'), 'Return row shows negative Amount only');
@@ -211,5 +213,34 @@ assert(excessTotals.currentBillTotal === 30000 && !excessTotals.amountInWords.in
 // Weight consistency invariant: Net Wt > Gross Wt promotes Gross Wt cleanly
 const wtCheck = normalizeItemWeights({ gross_wt: 10, less_wt: 0, net_wt: 20 }, { net: true });
 assert(wtCheck.gross_wt === 20 && wtCheck.less_wt === 0 && wtCheck.net_wt === 20, 'Weight invariant prevents Net Wt exceeding Gross Wt');
-console.log('✅ Case A / Case B return math & weight invariant tests passed.');
+
+// Silver 80g @ 125/g + 5/g making = 10400, partial payment 4000 -> finalDues = 6400 (never Full Paid)
+const silverPartial = processBillLineItems(
+  [
+    {
+      description: 'Silver Payal (925 Silver)',
+      purity: '925 Silver',
+      gross_wt: 80,
+      net_wt: 80,
+      rate: 125,
+      making_charge_type: 'per_gram',
+      making_charge_rate: 5,
+    },
+  ],
+  () => 'id'
+);
+assert(silverPartial.processedItems[0].description === 'Silver Payal', 'Sanitizes (925 Silver) from description');
+assert(silverPartial.processedItems[0].purity === 'Silver', 'Normalizes 925 Silver purity to Silver');
+assert(silverPartial.processedItems[0].amount === 10400, '80g * 125 + 80 * 5 = 10400');
+const partialTotals = calculateBillTotals({
+  items: silverPartial.processedItems,
+  discountAmount: 0,
+  applyGst: false,
+  oldDues: 0,
+  amountReceived: 4000,
+  manualDuesOverride: true,
+  requestedFinalDues: 0,
+});
+assert(partialTotals.currentBillTotal === 10400 && partialTotals.finalDues === 6400, 'Partial payment preserves exact finalDues=6400 even if stale override=0 passed');
+console.log('✅ Case A / Case B return math, silver formatting, partial dues, & weight invariant tests passed.');
 console.log('✅ Share formatting (multi-item WhatsApp & Email) tests passed.');

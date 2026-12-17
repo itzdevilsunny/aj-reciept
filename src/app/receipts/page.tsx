@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getWhatsAppShareUrl, shareBillViaEmail } from '@/lib/share-bill';
 import { formatDateDDMMYYYY } from '@/lib/number-to-words';
+import { formatReceiptItemLabel } from '@/lib/billing-math';
 
 export default function ReceiptsPage() {
   const router = useRouter();
@@ -158,10 +159,19 @@ export default function ReceiptsPage() {
                     <div className="mt-2 text-xs text-on-surface-variant flex items-center justify-between gap-2">
                       <span className="font-medium text-on-surface truncate">
                         {recItems.length > 1
-                          ? `${recItems.map((it: any) => it.description || it.name).filter(Boolean).join(', ')} (${recItems.length} items)`
+                          ? `${recItems.map((it: any) => formatReceiptItemLabel(it).description).filter(Boolean).join(', ')} (${recItems.length} items)`
                           : recItems.length === 1
-                          ? `${recItems[0].description || recItems[0].name} ${recItems[0].purity ? `(${recItems[0].purity})` : ''}`
-                          : `${rec.first_item_name} ${rec.first_item_purity ? `(${rec.first_item_purity})` : ''}`}
+                          ? (() => {
+                              const lbl = formatReceiptItemLabel(recItems[0]);
+                              return `${lbl.description}${lbl.purityTag}`;
+                            })()
+                          : (() => {
+                              const lbl = formatReceiptItemLabel({
+                                description: rec.first_item_name,
+                                purity: rec.first_item_purity,
+                              });
+                              return `${lbl.description}${lbl.purityTag}`;
+                            })()}
                       </span>
                       <span className="text-outline shrink-0">{rec.payment_mode}</span>
                     </div>
