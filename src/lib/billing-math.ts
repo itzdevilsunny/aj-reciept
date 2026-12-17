@@ -79,6 +79,9 @@ export function sanitizeSilverText(text?: string | null): string {
   return String(text || '')
     .replace(/\(\s*925(?:\s+silver)?\s*\)/gi, '')
     .replace(/\b925\b(?:\s+silver)?/gi, (m) => (m.toLowerCase().includes('silver') ? 'Silver' : ''))
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\(\s*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -87,13 +90,12 @@ export function normalizePurityValue(purity?: string | null): string {
   const raw = String(purity || '').trim();
   if (!raw) return '22K (916)';
   if (/^925(?:\s*silver)?$/i.test(raw)) return 'Silver';
-  if (/^999\s*fine$/i.test(raw)) return 'Fine Silver';
   return raw;
 }
 
 /**
  * Formats an item's description and optional purity suffix for receipts & shares.
- * For ALL silver items, removes "925" and NEVER displays purity in parentheses on receipts.
+ * For ALL silver items, removes "925" and suppresses redundant "(925 Silver)" / "(Silver)" tags.
  */
 export function formatReceiptItemLabel(it: any): { description: string; purityTag: string } {
   const rawDesc = String(it?.description || it?.name || 'Ornament').trim();
@@ -102,9 +104,14 @@ export function formatReceiptItemLabel(it: any): { description: string; purityTa
 
   if (silver) {
     const cleanDesc = sanitizeSilverText(rawDesc) || 'Silver Jewellery';
+    const cleanPurity = sanitizeSilverText(rawPurity);
+    const suppressPurity =
+      !cleanPurity ||
+      /^silver$/i.test(cleanPurity) ||
+      cleanDesc.toLowerCase().includes(cleanPurity.toLowerCase());
     return {
       description: cleanDesc,
-      purityTag: '',
+      purityTag: suppressPurity ? '' : ` (${cleanPurity})`,
     };
   }
 

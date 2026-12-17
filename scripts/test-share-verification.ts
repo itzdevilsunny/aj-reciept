@@ -231,6 +231,7 @@ const silverPartial = processBillLineItems(
 );
 assert(silverPartial.processedItems[0].description === 'Silver Payal', 'Sanitizes (925 Silver) from description');
 assert(silverPartial.processedItems[0].purity === 'Silver', 'Normalizes 925 Silver purity to Silver');
+assert(!formatBillShareText({ receipt_number: '1', customer_name: 'TEST', current_bill_total: 1000, old_dues: 0, amount_received: 0, final_dues: 1000 }, [{ description: '925 Silver Ring', purity: '925 Silver', gross_wt: 5, net_wt: 5, rate: 120, making_charge_type: 'per_gram', making_charge_rate: 10, amount: 650 }], sampleShop).includes('925'), 'Never renders 925 in receipt text for any silver item');
 assert(silverPartial.processedItems[0].amount === 10400, '80g * 125 + 80 * 5 = 10400');
 const partialTotals = calculateBillTotals({
   items: silverPartial.processedItems,
@@ -242,11 +243,5 @@ const partialTotals = calculateBillTotals({
   requestedFinalDues: 0,
 });
 assert(partialTotals.currentBillTotal === 10400 && partialTotals.finalDues === 6400, 'Partial payment preserves exact finalDues=6400 even if stale override=0 passed');
-const silverCoinLabel = formatBillShareText(
-  { receipt_number: '100', customer_name: 'SILVER TEST', current_bill_total: 1000, final_dues: 1000 },
-  [{ description: 'Silver Coin', purity: '999 Fine', gross_wt: 5, net_wt: 5, rate: 180, making_charge_type: 'per_gram', making_charge_rate: 20, making_charge: 100, amount: 1000 }],
-  sampleShop
-);
-assert(silverCoinLabel.includes('*Silver Coin*') && !silverCoinLabel.includes('(999 Fine)'), 'Never shows purity tag on any silver item in receipt text');
 console.log('✅ Case A / Case B return math, silver formatting, partial dues, & weight invariant tests passed.');
 console.log('✅ Share formatting (multi-item WhatsApp & Email) tests passed.');
