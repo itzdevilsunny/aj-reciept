@@ -212,6 +212,21 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
           next.making_charge_rate = 0;
           next.making_charge = 0;
         } else {
+          if (
+            'purity' in patch &&
+            !('making_charge_rate' in patch) &&
+            silver &&
+            (!isSilverItem(it.purity, it.description) || Number(it.making_charge_rate || 0) === 0)
+          ) {
+            next.making_charge_rate = 5;
+          } else if (
+            'purity' in patch &&
+            !('making_charge_rate' in patch) &&
+            !silver &&
+            isSilverItem(it.purity, it.description)
+          ) {
+            next.making_charge_rate = 0;
+          }
           next.making_charge_type = silver ? 'per_gram' : 'percent';
           const absNet = Math.abs(Number(next.net_wt || 0));
           const mRate = Math.max(0, Number(next.making_charge_rate || 0));
@@ -381,8 +396,8 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                 type="button"
                 onClick={() => handleSelectPrintSize(sz)}
                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${printSize === sz
-                    ? 'bg-secondary text-on-secondary shadow-sm'
-                    : 'text-on-surface-variant'
+                  ? 'bg-secondary text-on-secondary shadow-sm'
+                  : 'text-on-surface-variant'
                   }`}
               >
                 {sz}
@@ -746,8 +761,8 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                 </span>
                 <span
                   className={`font-bold ${editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
-                      ? 'text-amber-700'
-                      : 'text-error'
+                    ? 'text-amber-700'
+                    : 'text-error'
                     }`}
                 >
                   {editTotals.isNetReturnPayout && !editTotals.hasRemainingCustomerDue
@@ -880,8 +895,8 @@ export default function ReceiptDetailPage({ params }: { params: { id: string } }
                     type="button"
                     onClick={() => setSettleMode(m)}
                     className={`py-1.5 rounded-lg text-xs font-semibold border ${settleMode === m
-                        ? 'bg-secondary text-on-secondary border-secondary'
-                        : 'bg-surface-container-low text-on-surface border-outline-variant'
+                      ? 'bg-secondary text-on-secondary border-secondary'
+                      : 'bg-surface-container-low text-on-surface border-outline-variant'
                       }`}
                   >
                     {m}
